@@ -5,10 +5,26 @@ alter table public.orders
   add column if not exists purchase_accuracy_m double precision,
   add column if not exists location_captured_at timestamptz;
 
-alter table public.orders
-  add constraint orders_purchase_latitude_range check (purchase_latitude is null or purchase_latitude between -90 and 90),
-  add constraint orders_purchase_longitude_range check (purchase_longitude is null or purchase_longitude between -180 and 180),
-  add constraint orders_purchase_accuracy_nonnegative check (purchase_accuracy_m is null or purchase_accuracy_m between 0 and 100000);
+do $
+begin
+  if not exists (select 1 from pg_constraint where conname = 'orders_purchase_latitude_range' and conrelid = 'public.orders'::regclass) then
+    alter table public.orders add constraint orders_purchase_latitude_range
+      check (purchase_latitude is null or purchase_latitude between -90 and 90);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'orders_purchase_longitude_range' and conrelid = 'public.orders'::regclass) then
+    alter table public.orders add constraint orders_purchase_longitude_range
+      check (purchase_longitude is null or purchase_longitude between -180 and 180);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'orders_purchase_accuracy_nonnegative' and conrelid = 'public.orders'::regclass) then
+    alter table public.orders add constraint orders_purchase_accuracy_nonnegative
+      check (purchase_accuracy_m is null or purchase_accuracy_m between 0 and 100000);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'orders_purchase_location_pair_check' and conrelid = 'public.orders'::regclass) then
+    alter table public.orders add constraint orders_purchase_location_pair_check
+      check ((purchase_latitude is null and purchase_longitude is null) or
+             (purchase_latitude is not null and purchase_longitude is not null));
+  end if;
+end $;
 
 create index if not exists orders_status_created_idx
   on public.orders(order_status, created_at desc);
