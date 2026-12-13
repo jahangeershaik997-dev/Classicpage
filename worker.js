@@ -27,6 +27,7 @@ function safeError(message) {
     capacity_reached: [409, "This draw has reached its coupon limit."],
     coupon_unavailable: [409, "One or more selected coupons are no longer available."],
     invalid_agent_code: [400, "The agent referral code is invalid."],
+    payment_route_not_configured: [503, "The payment route is not configured."],
     invalid_price_configuration: [503, "Pricing is not configured for this draw."]
   };
   return errors[message] || [502, "The order could not be reserved. Please try again later."];
@@ -196,7 +197,29 @@ export default {
         }
 
         const result = await response.json();
-        return jsonResponse(result, 201, origin);
+        if (
+          !result ||
+          !["odd", "even"].includes(result.payment_route) ||
+          typeof result.payment_upi_id !== "string" ||
+          !/^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$/.test(result.payment_upi_id) ||
+          !Number.isInteger(result.amount_paise) ||
+          typeof result.order_code !== "string"
+        ) {
+          return jsonResponse({ error: "payment-route-unavailable" }, 502, origin);
+        }
+
+        const paymentUri = new URL("upi://pay");
+        paymentUri.searchParams.set("pa", result.payment_upi_id);
+        paymentUri.searchParams.set("am", (result.amount_paise / 100).toFixed(2));
+        paymentUri.searchParams.set("cu", "INR");
+        paymentUri.searchParams.set("tr", result.order_code);
+        paymentUri.searchParams.set("tn", "Classic Page " + result.order_code);
+
+        return jsonResponse({
+          ...result,
+          payment_uri: paymentUri.toString(),
+          payment_note: "Payment is pending and has not been independently verified."
+        }, 201, origin);
       } catch {
         return jsonResponse({ error: "order-service-unavailable" }, 502, origin);
       }
