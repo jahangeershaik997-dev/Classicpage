@@ -34,3 +34,12 @@ The order API requires `ORDER_API_ENABLED=true`, both secrets, and a valid Cloud
 - Add authentication and private customer/agent/owner views.
 - Implement verified-payment coupon issuance and approved notifications.
 - Integrate the frontend only after the backend is reviewed and tested with synthetic data.
+
+## Frontend activation checklist (Supabase + Cloudflare)
+
+Before enabling live checkout in `index.html` (`ORDER_API_FEATURE_ENABLED = true`):
+
+1. **Supabase migration:** Run `supabase/migrations/20261213000100_order_backend_foundation.sql` in the Supabase SQL Editor and insert/open the target draw record(s) with approved pricing tiers.
+2. **Cloudflare Worker secrets:** Set `SUPABASE_SECRET_KEY` and `TURNSTILE_SECRET_KEY` as encrypted Worker secrets (`wrangler secret put ...`).
+3. **Cloudflare Worker env var:** Set `ORDER_API_ENABLED=true` in the Cloudflare dashboard (keep unset or `false` during prelaunch).
+4. **Turnstile widget:** Add the Cloudflare Turnstile site key widget to the checkout form so `cf-turnstile-response` is submitted to `POST /api/orders`.
