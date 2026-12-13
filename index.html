@@ -81,6 +81,7 @@ async function submitOrder(e){
   const turnstileEl=document.querySelector('[name="cf-turnstile-response"]');
   const turnstileToken=turnstileEl?turnstileEl.value.trim():'';
   if(busy)return;
+  if(!turnstileToken){toast(tr('Complete the security check first.','ముందుగా భద్రతా తనిఖీ పూర్తి చేయండి.'));return}
   busy=true;
   const fingerprint=JSON.stringify([fullName,mobile,email,draw,couponCodes,source])
   if(fingerprint!==lastPayload){lastKey=crypto.randomUUID();lastPayload=fingerprint}
@@ -127,15 +128,35 @@ fetch('/api/config').then(r=>r.json()).then(cfg=>{
  if($('geoOpt').checked)geo={consent:true,latitude:c.latitude,longitude:c.longitude,accuracyM:c.accuracy}
  },()=>{$('geoOpt').checked=false;toast('Continuing without location')})
  };
+ const status=document.createElement('div');
+ status.setAttribute('role','status');
+ $('prelaunchNote').append(status);
+ function report(msg){
+   status.textContent=msg;
+   if(!ORDER_API_FEATURE_ENABLED)$('continue').textContent=msg;
+ }
+ const blocked=()=>report(tr('Security check unavailable. Reload or disable content blockers for this page.','భద్రతా తనిఖీ అందుబాటులో లేదు. పేజీని మళ్లీ లోడ్ చేయండి.'));
+ report(tr('Loading security check…','భద్రతా తనిఖీ లోడ్ అవుతోంది…'));
+ const timer=setTimeout(blocked,15000);
+ window.onClassicTurnstileLoad=()=>{
+   clearTimeout(timer);
+   try{
+     window.turnstile.render('#challenge',{
+       sitekey:cfg.siteKey,size:'flexible',
+       callback:()=>report(''),
+       'error-callback':blocked,
+       'expired-callback':()=>report(tr('Please repeat the security check.','భద్రతా తనిఖీ మళ్లీ చేయండి.'))
+     });
+     ORDER_API_FEATURE_ENABLED=true;
+     $('topNotice').textContent='Check the final amount before paying. Owner verification required.';
+     document.querySelector('footer').textContent='Classic Page · Hyderabad';
+     $('continue').textContent=tr('Reserve & pay','చెల్లించండి');
+     render();
+   }catch{blocked()}
+ };
  const t=document.createElement('script');
- t.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
- t.onload=()=>turnstile.ready(()=>{
- turnstile.render('#challenge',{sitekey:cfg.siteKey});
- ORDER_API_FEATURE_ENABLED=true;
- $('topNotice').textContent='Check the final amount before paying. Owner verification required.';
- document.querySelector('footer').textContent='Classic Page · Hyderabad';
- campaign(draw)
- });
- document.head.append(t)
-}).catch(()=>{});
+ t.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onClassicTurnstileLoad';
+ t.onerror=blocked;
+ document.head.append(t);
+}).catch(()=>{$('prelaunchNote').textContent='Could not load registration settings. Please refresh.'});
 </script></body></html>
