@@ -265,6 +265,7 @@ begin
 
   if found then
     return jsonb_build_object(
+      'order_id', v_order.id,
       'order_code', v_order.order_code,
       'order_number', v_order.order_number,
       'payment_route', v_order.payment_route,
@@ -434,7 +435,8 @@ begin
   end loop;
 
   return jsonb_build_object(
-    'order_code', v_order.order_code,
+    'order_id', v_order.id,
+      'order_code', v_order.order_code,
     'order_number', v_order.order_number,
     'payment_route', v_order.payment_route,
     'payment_upi_id', v_order.payment_upi_id,
