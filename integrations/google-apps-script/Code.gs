@@ -25,7 +25,7 @@ function doPost(e) {
     }
 
     lock.waitLock(10000);
-    const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+    const spreadsheet = SpreadsheetApp.openById(props.getProperty("CLASSICPAGE_SHEET_ID"));
     if (!spreadsheet) return output({ ok: false, error: "spreadsheet-not-bound" }, 500);
     const sheet = spreadsheet.getSheetByName("Orders") || spreadsheet.insertSheet("Orders");
     ensureHeaders(sheet);
@@ -37,6 +37,7 @@ function doPost(e) {
     if (priorStatus === "CONFIRMED · OWNER VERIFIED" && payload.event === "order_pending") {
       return output({ ok: true, email_status: "not-sent", updated: true });
     }
+    if(priorEmailEvent===payload.event && priorEmailStatus==="SENT")return output({ok:true,email_status:"sent",updated:true});
     const confirmed = payload.event === "payment_verified";
     const row = [
       safeCell(payload.order_id),
@@ -53,8 +54,8 @@ function doPost(e) {
       (Number(payload.amount_paise) || 0) / 100,
       safeCell(payload.upi_id),
       safeCell(payload.payment_reference),
-      safeCell((payload.coupon_codes || []).join(", ")),
-      safeCell((payload.held_coupon_codes || []).join(", ")),
+      safeCell((payload.coupon_codes || []).join(",")),
+      safeCell((payload.held_coupon_codes || []).join(",")),
       numberOrBlank(payload.location_latitude),
       numberOrBlank(payload.location_longitude),
       numberOrBlank(payload.location_accuracy_m),
@@ -81,10 +82,10 @@ function doPost(e) {
           ? "Classic Page · Payment manually verified · " + payload.order_code
           : "Classic Page · Order pending payment · " + payload.order_code;
         const body = confirmed
-          ? "Order: " + payload.order_code + "\nCoupons: " + (payload.coupon_codes || []).join(", ") +
+          ? "Order: " + payload.order_code + "\nQuantity: "+payload.quantity+" · Draw "+payload.draw_number + "\nCoupons: " + (payload.coupon_codes || []).join(", ") +
             "\nAmount: " + amount + "\nPayment reference: " + (payload.payment_reference || "") +
             "\nPayment was manually verified by the owner against the UPI/bank statement."
-          : "Order: " + payload.order_code + "\nReserved coupons: " + (payload.held_coupon_codes || []).join(", ") +
+          : "Order: " + payload.order_code + "\nQuantity: "+payload.quantity+" · Draw "+payload.draw_number + "\nReserved coupons: " + (payload.held_coupon_codes || []).join(", ") +
             "\nAmount: " + amount + "\nPay to: " + (payload.upi_id || "") +
             "\nUPI payment link: " + (payload.payment_uri || "") +
             "\nStatus: pending. The order is not confirmed until the owner verifies the payment.";
