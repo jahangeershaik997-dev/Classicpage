@@ -172,6 +172,28 @@ function enterWorkspace() {
   el('loginScreen').hidden = true;
   el('crmWorkspace').hidden = false;
   const isOwner = state.session.role === 'owner';
+  const invite = el('openAgentModalBtn');
+  el('testTitanBtn')?.remove();
+  if (isOwner && invite) {
+    const button = document.createElement('button');
+    button.id = 'testTitanBtn';
+    button.type = 'button';
+    button.className = 'btn-primary';
+    button.style.width = 'auto';
+    button.textContent = 'Send test email';
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await apiCall('/api/owner/email-test', {});
+        toast('Titan accepted the test. Check sheshu@classicpage.in.');
+      } catch (err) {
+        toast(err.message || 'Email test failed');
+      } finally {
+        button.disabled = false;
+      }
+    };
+    invite.before(button);
+  }
   el('roleBadge').textContent = isOwner ? 'Owner' : 'Agent';
   el('userNameDisplay').textContent = state.session.display_name || state.session.email || (isOwner ? 'Owner' : state.session.agent_code || 'Agent');
   document.querySelectorAll('[data-owner-only]').forEach((node) => {
