@@ -46,7 +46,7 @@ async function verifyTurnstile(token, secret, request) {
 
   const result = await response.json();
   return result.success === true &&
-    (!result.hostname || result.hostname === "classicpage.in" || result.hostname === "www.classicpage.in");
+    (result.hostname === "classicpage.in" || result.hostname === "www.classicpage.in");
 }
 
 export default {
