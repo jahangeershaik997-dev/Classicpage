@@ -34,10 +34,21 @@ function doPost(e) {
     const priorStatus = rowNumber ? String(sheet.getRange(rowNumber, 4).getValue()) : "";
     const priorEmailEvent = rowNumber ? String(sheet.getRange(rowNumber, 24).getValue()) : "";
     const priorEmailStatus = rowNumber ? String(sheet.getRange(rowNumber, 25).getValue()) : "";
-    if (priorStatus === "CONFIRMED · OWNER VERIFIED" && payload.event === "order_pending") {
-      return output({ ok: true, email_status: "not-sent", updated: true });
+    if (payload.mail_result) {
+      if (rowNumber && priorEmailEvent === payload.event && priorEmailStatus === "TITAN QUEUED") {
+        sheet.getRange(rowNumber, 25).setValue(safeCell(payload.mail_result));
+      }
+      return output({ok:true});
     }
-    if(priorEmailEvent===payload.event && priorEmailStatus==="SENT")return output({ok:true,email_status:"sent",updated:true});
+    if (priorEmailEvent === payload.event || (priorStatus === "CONFIRMED · OWNER VERIFIED" && payload.event === "order_pending")) {
+      return output({ok:true, duplicate:true});
+    }
+    if (rowNumber) {
+      const original = sheet.getRange(rowNumber, 7, 1, 3).getDisplayValues()[0];
+      [payload.buyer_name, payload.buyer_mobile, payload.buyer_email] = original;
+    } else if (payload.event === "payment_verified") {
+      payload.buyer_email = "";
+    }
     const confirmed = payload.event === "payment_verified";
     const row = [
       safeCell(payload.order_id),
@@ -64,44 +75,14 @@ function doPost(e) {
       safeCell(payload.created_at),
       confirmed ? safeCell(payload.verified_at) : "",
       payload.event,
-      "PENDING"
+      "TITAN QUEUED"
     ];
 
     if (rowNumber) sheet.getRange(rowNumber, 1, 1, HEADERS.length).setValues([row]);
     else sheet.appendRow(row);
 
-    let emailStatus = "not-sent";
-    const shouldEmail = priorEmailEvent !== payload.event || priorEmailStatus !== "SENT";
-    if (shouldEmail) {
-      try {
-        const recipients = [ownerEmail];
-        const buyerEmail = typeof payload.buyer_email === "string" ? payload.buyer_email.trim() : "";
-        const bcc = buyerEmail && buyerEmail.toLowerCase() !== ownerEmail.toLowerCase() ? buyerEmail : "";
-        const amount = "₹" + ((Number(payload.amount_paise) || 0) / 100).toFixed(2);
-        const subject = confirmed
-          ? "Classic Page · Payment manually verified · " + payload.order_code
-          : "Classic Page · Order pending payment · " + payload.order_code;
-        const body = confirmed
-          ? "Order: " + payload.order_code + "\nQuantity: "+payload.quantity+" · Draw "+payload.draw_number + "\nCoupons: " + (payload.coupon_codes || []).join(", ") +
-            "\nAmount: " + amount + "\nPayment reference: " + (payload.payment_reference || "") +
-            "\nPayment was manually verified by the owner against the UPI/bank statement."
-          : "Order: " + payload.order_code + "\nQuantity: "+payload.quantity+" · Draw "+payload.draw_number + "\nReserved coupons: " + (payload.held_coupon_codes || []).join(", ") +
-            "\nAmount: " + amount + "\nPay to: " + (payload.upi_id || "") +
-            "\nUPI payment link: " + (payload.payment_uri || "") +
-            "\nStatus: pending. The order is not confirmed until the owner verifies the payment.";
-        MailApp.sendEmail({ to: recipients.join(","), bcc, subject, body });
-        emailStatus = "SENT";
-      } catch (mailError) {
-        emailStatus = "FAILED";
-      }
-    }
-    if (rowNumber) {
-      sheet.getRange(rowNumber, 24, 1, 2).setValues([[payload.event, emailStatus]]);
-    } else {
-      const newRow = sheet.getLastRow();
-      sheet.getRange(newRow, 24, 1, 2).setValues([[payload.event, emailStatus]]);
-    }
-    return output({ ok: true, email_status: emailStatus.toLowerCase(), updated: !!rowNumber });
+    SpreadsheetApp.flush();
+    return output({ok:true, titan:true, recipient:payload.buyer_email || ""});
   } catch (error) {
     return output({ ok: false, error: "webhook-processing-failed" }, 500);
   } finally {
