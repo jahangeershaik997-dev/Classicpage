@@ -134,7 +134,7 @@
 
           <div class="charts-grid">
             <div class="card">
-              <div class="card-head"><h2>Payment Status Distribution</h2></div>
+              <div class="card-head"><h2>Recent orders by status</h2></div>
               <div class="chart-wrap"><canvas id="statusChart"></canvas></div>
             </div>
             <div class="card">
@@ -159,7 +159,7 @@
                 <option value="expired">Expired</option>
               </select>
               <button id="clearFiltersBtn" class="btn-secondary" type="button">Clear Filters</button>
-              <button id="exportCsvBtn" class="btn-secondary" type="button"><i data-lucide="download" style="width:15px;height:15px"></i> Export CSV</button>
+              <button id="exportCsvBtn" class="btn-secondary" type="button"><i data-lucide="download" style="width:15px;height:15px"></i> Export loaded orders</button>
             </div>
           </div>
 
@@ -184,7 +184,7 @@
         <section data-page="customers" data-owner-only hidden>
           <div class="page-head">
             <div>
-              <h1>Customer Directory</h1>
+              <h1>Customers in recent orders</h1>
               <p>Derived from authorized owner order records.</p>
             </div>
           </div>
