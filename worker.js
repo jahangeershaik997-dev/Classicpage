@@ -102,13 +102,22 @@ function randomAgentCode() {
   return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
 }
 
-async function syncConfirmedOrderToSheet(env, orderId, couponCodes, verifiedReference) {
+async function syncOrderToSheet(env, orderId, couponCodes, verifiedReference, event, extra = {}) {
   if (!env.SHEETS_WEBHOOK_URL || !env.SHEETS_WEBHOOK_SECRET) return "not-configured";
   try {
-    const orderResponse = await serviceJson(env, "/rest/v1/orders?id=eq." + encodeURIComponent(orderId) + "&select=id,order_code,order_number,customer_id,agent_id,draw_id,quantity,amount_paise,payment_upi_id,created_at&limit=1");
+    const orderResponse = await serviceJson(env, "/rest/v1/orders?id=eq." + encodeURIComponent(orderId) + "&select=id,order_code,order_number,customer_id,agent_id,draw_id,quantity,amount_paise,payment_upi_id,created_at,purchase_latitude,purchase_longitude,purchase_accuracy_m,location_captured_at&limit=1");
     if (!orderResponse.ok) return "failed";
     const [order] = await orderResponse.json();
     if (!order) return "failed";
+
+    const heldResponse = event === "order_pending"
+      ? await serviceJson(env, "/rest/v1/order_coupon_holds?order_id=eq." + encodeURIComponent(order.id) + "&select=series_letter,coupon_number&order=series_letter.asc,coupon_number.asc")
+      : new Response("[]", { status: 200 });
+    if (!heldResponse.ok) return "failed";
+    const heldRows = await heldResponse.json();
+    const heldCouponCodes = Array.isArray(heldRows)
+      ? heldRows.map(row => row.series_letter + String(row.coupon_number).padStart(3, "0"))
+      : [];
 
     const [customerResponse, drawResponse, agentResponse] = await Promise.all([
       serviceJson(env, "/rest/v1/customers?id=eq." + encodeURIComponent(order.customer_id) + "&select=full_name,mobile,email&limit=1"),
@@ -127,6 +136,9 @@ async function syncConfirmedOrderToSheet(env, orderId, couponCodes, verifiedRefe
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         secret: env.SHEETS_WEBHOOK_SECRET,
+        event,
+        order_status: event === "payment_verified" ? "confirmed" : "awaiting_payment",
+        payment_uri: extra.paymentUri || "",
         order_id: order.id,
         order_code: order.order_code,
         order_number: order.order_number,
@@ -141,11 +153,22 @@ async function syncConfirmedOrderToSheet(env, orderId, couponCodes, verifiedRefe
         upi_id: order.payment_upi_id,
         payment_reference: verifiedReference,
         coupon_codes: couponCodes,
+        held_coupon_codes: heldCouponCodes,
         created_at: order.created_at,
-        verified_at: new Date().toISOString()
+        verified_at: event === "payment_verified" ? new Date().toISOString() : "",
+        location_latitude: order.purchase_latitude ?? "",
+        location_longitude: order.purchase_longitude ?? "",
+        location_accuracy_m: order.purchase_accuracy_m ?? "",
+        location_captured_at: order.location_captured_at ?? ""
       })
     });
-    return response.ok ? "sent" : "failed";
+    if (!response.ok) return "failed";
+    try {
+      const result = await response.json();
+      return result && result.ok ? (result.email_status === "sent" ? "sheet-and-email-sent" : "sheet-synced-email-not-sent") : "failed";
+    } catch {
+      return "sheet-synced-email-status-unknown";
+    }
   } catch {
     return "failed";
   }
@@ -214,6 +237,32 @@ export default {
         return jsonResponse(await response.json(), 200, origin);
       } catch {
         return jsonResponse({ error: "dashboard-unavailable" }, 502, origin);
+      }
+    }
+
+    if (url.pathname === "/api/owner/orders") {
+      if (request.method !== "GET") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
+      if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
+      try {
+        const actor = await authenticatedActor(request, env);
+        if (!actor) return jsonResponse({ error: "authentication-required" }, 401, origin);
+        if (actor.role !== "owner") return jsonResponse({ error: "owner-access-required" }, 403, origin);
+        const drawText = url.searchParams.get("drawNumber");
+        const status = url.searchParams.get("status");
+        const drawNumber = drawText === null || drawText === "" ? null : Number(drawText);
+        if (drawNumber !== null && (!Number.isInteger(drawNumber) || drawNumber < 1 || drawNumber > 999)) {
+          return jsonResponse({ error: "invalid-draw-number" }, 400, origin);
+        }
+        const allowedStatuses = new Set(["awaiting_payment", "payment_claimed", "confirmed", "expired", "cancelled", "refunded"]);
+        if (status && !allowedStatuses.has(status)) return jsonResponse({ error: "invalid-status" }, 400, origin);
+        const response = await serviceJson(env, "/rest/v1/rpc/cp_owner_order_queue_v1", {
+          method: "POST",
+          body: JSON.stringify({ p_actor_id: actor.user.id, p_draw_number: drawNumber, p_status: status || null })
+        });
+        if (!response.ok) return jsonResponse({ error: "order-queue-unavailable" }, 502, origin);
+        return jsonResponse({ orders: await response.json() }, 200, origin);
+      } catch {
+        return jsonResponse({ error: "order-queue-unavailable" }, 502, origin);
       }
     }
 
@@ -296,7 +345,7 @@ export default {
         });
         if (!finalized.ok) return jsonResponse({ error: "payment-verification-failed" }, 409, origin);
         const result = await finalized.json();
-        const sheetSync = await syncConfirmedOrderToSheet(env, orderId, result.coupon_codes || [], reference);
+        const sheetSync = await syncOrderToSheet(env, orderId, result.coupon_codes || [], reference, "payment_verified");
         return jsonResponse({
           ...result,
           verification_method: "owner_manual_statement_review",
@@ -368,6 +417,16 @@ export default {
       const turnstileToken = typeof body.turnstileToken === "string"
         ? body.turnstileToken.trim()
         : "";
+      const location = body.location && typeof body.location === "object" &&
+        body.location.consent === true ? body.location : null;
+      const latitude = location && Number.isFinite(location.latitude) ? location.latitude : null;
+      const longitude = location && Number.isFinite(location.longitude) ? location.longitude : null;
+      const accuracyM = location && Number.isFinite(location.accuracyM) ? location.accuracyM : null;
+      const locationValid = latitude === null && longitude === null && accuracyM === null
+        ? true
+        : latitude !== null && latitude >= -90 && latitude <= 90 &&
+          longitude !== null && longitude >= -180 && longitude <= 180 &&
+          accuracyM !== null && accuracyM >= 0 && accuracyM <= 100000;
 
       if (
         fullName.length < 2 || fullName.length > 80 ||
@@ -379,7 +438,8 @@ export default {
         new Set(couponCodes).size !== couponCodes.length ||
         (agentCode && !/^[A-Z0-9_-]{2,32}$/.test(agentCode)) ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey) ||
-        !turnstileToken
+        !turnstileToken ||
+        !locationValid
       ) {
         return jsonResponse({ error: "invalid-request" }, 400, origin);
       }
@@ -428,9 +488,30 @@ export default {
           typeof result.payment_upi_id !== "string" ||
           !/^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$/.test(result.payment_upi_id) ||
           !Number.isInteger(result.amount_paise) ||
-          typeof result.order_code !== "string"
+          typeof result.order_code !== "string" ||
+          typeof result.order_id !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(result.order_id)
         ) {
           return jsonResponse({ error: "payment-route-unavailable" }, 502, origin);
+        }
+
+        let locationStored = false;
+        if (result.order_id && latitude !== null && env.SUPABASE_SECRET_KEY) {
+          const locationResponse = await serviceJson(
+            env,
+            "/rest/v1/orders?id=eq." + encodeURIComponent(result.order_id),
+            {
+              method: "PATCH",
+              headers: { "Prefer": "return=minimal" },
+              body: JSON.stringify({
+                purchase_latitude: latitude,
+                purchase_longitude: longitude,
+                purchase_accuracy_m: accuracyM,
+                location_captured_at: new Date().toISOString()
+              })
+            }
+          );
+          locationStored = locationResponse.ok;
         }
 
         const paymentUri = new URL("upi://pay");
@@ -440,10 +521,16 @@ export default {
         paymentUri.searchParams.set("tr", result.order_code);
         paymentUri.searchParams.set("tn", "Classic Page " + result.order_code);
 
+        const sheetSync = result.order_id
+          ? await syncOrderToSheet(env, result.order_id, [], "", "order_pending", { paymentUri: paymentUri.toString() })
+          : "not-configured";
+
         return jsonResponse({
           ...result,
           payment_uri: paymentUri.toString(),
-          payment_note: "Payment is pending and has not been independently verified."
+          payment_note: "Payment is pending until the owner checks the UPI/bank statement.",
+          location_recorded: locationStored,
+          sheet_sync: sheetSync
         }, 201, origin);
       } catch {
         return jsonResponse({ error: "order-service-unavailable" }, 502, origin);
