@@ -263,11 +263,11 @@ begin
     end if;
   end if;
 
-  insert into public.customers(full_name, mobile, email)
+  insert into public.customers as current_customer(full_name, mobile, email)
   values (trim(p_full_name), trim(p_mobile), nullif(trim(p_email), ''))
   on conflict (mobile) do update
     set full_name = excluded.full_name,
-        email = coalesce(excluded.email, public.customers.email)
+        email = coalesce(excluded.email, current_customer.email)
   returning id into v_customer_id;
 
   v_subtotal := v_draw.ticket_price * 100 * v_quantity;
