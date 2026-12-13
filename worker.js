@@ -454,7 +454,7 @@ export default {
       if (
         fullName.length < 2 || fullName.length > 80 ||
         !/^[6-9][0-9]{9}$/.test(mobile) ||
-        (email && (email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) ||
+        (email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) ||
         !Number.isInteger(drawNumber) || drawNumber < 1 || drawNumber > 999 ||
         couponCodes.length < 1 || couponCodes.length > 10000 ||
         couponCodes.some(code => !/^[A-Z][0-9]{1,4}$/.test(code)) ||
