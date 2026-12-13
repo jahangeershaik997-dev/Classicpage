@@ -1,8 +1,20 @@
 -- Classic Page backend foundation.
--- No public checkout/payment path is enabled by this migration.
--- Coupon reservations are created only through reserve_order_v1 (service role only).
+-- This migration does not enable public checkout or verify payments.
+-- Run once after reviewing. No live orders or draw rows are inserted.
 
 create sequence if not exists public.cp_order_number_seq;
+
+create table if not exists public.payment_route_settings (
+  route text primary key check (route in ('odd', 'even')),
+  upi_id text not null check (length(trim(upi_id)) between 4 and 120),
+  updated_at timestamptz not null default now()
+);
+
+insert into public.payment_route_settings(route, upi_id)
+values
+  ('odd', '60E1596B75@mairtel'),
+  ('even', '9951025098-2@ybl')
+on conflict (route) do nothing;
 
 alter table public.draws
   add column if not exists max_coupons integer not null default 10000,
@@ -21,12 +33,12 @@ alter table public.orders
   add column if not exists order_number bigint,
   add column if not exists order_status text not null default 'awaiting_payment',
   add column if not exists payment_route text,
+  add column if not exists payment_upi_id text,
   add column if not exists subtotal_paise integer not null default 0,
   add column if not exists discount_paise integer not null default 0,
   add column if not exists reservation_expires_at timestamptz,
   add column if not exists idempotency_key uuid,
-  add column if not exists payment_provider_reference text,
-  add column if not exists payment_upi_id text;
+  add column if not exists payment_provider_reference text;
 
 select setval(
   'public.cp_order_number_seq',
@@ -52,6 +64,12 @@ update public.orders
 set payment_route = case when mod(order_number, 2) = 0 then 'even' else 'odd' end
 where payment_route is null;
 
+update public.orders o
+set payment_upi_id = s.upi_id
+from public.payment_route_settings s
+where s.route = o.payment_route
+  and o.payment_upi_id is null;
+
 alter table public.orders
   alter column payment_route set not null,
   add constraint orders_payment_route_check check (payment_route in ('odd', 'even')),
@@ -65,11 +83,11 @@ create unique index if not exists orders_order_number_unique
   on public.orders(order_number);
 create unique index if not exists orders_idempotency_key_unique
   on public.orders(idempotency_key) where idempotency_key is not null;
-create index if not exists orders_draw_status_created_idx
-  on public.orders(draw_id, order_status, created_at desc);
 create unique index if not exists orders_provider_reference_unique
   on public.orders(payment_provider_reference)
   where payment_provider_reference is not null;
+create index if not exists orders_draw_status_created_idx
+  on public.orders(draw_id, order_status, created_at desc);
 
 alter table public.coupons
   drop constraint if exists coupons_coupon_letter_check,
@@ -85,18 +103,6 @@ create table if not exists public.draw_price_tiers (
   created_at timestamptz not null default now(),
   primary key (draw_id, quantity)
 );
-
-create table if not exists public.payment_route_settings (
-  route text primary key check (route in ('odd', 'even')),
-  upi_id text not null check (length(trim(upi_id)) between 4 and 120),
-  updated_at timestamptz not null default now()
-);
-
-insert into public.payment_route_settings(route, upi_id)
-values
-  ('odd', '60E1596B75@mairtel'),
-  ('even', '9951025098-2@ybl')
-on conflict (route) do nothing;
 
 create table if not exists public.order_coupon_holds (
   id uuid primary key default gen_random_uuid(),
@@ -126,23 +132,20 @@ create table if not exists public.user_roles (
 );
 
 alter table public.draw_price_tiers enable row level security;
-alter table public.payment_route_settings enable row level security;
 alter table public.order_coupon_holds enable row level security;
 alter table public.user_roles enable row level security;
+alter table public.payment_route_settings enable row level security;
 
--- No anonymous/authenticated write policies are granted for private business tables.
--- Service-role access is reserved for server-side Worker operations.
-
--- Helper functions expose only the signed-in user's own role linkage.
+-- These helpers expose only the signed-in caller's role linkage.
 create or replace function public.cp_current_role()
 returns text
 language sql
 stable
 security definer
 set search_path = public, pg_temp
-as $
+as $$
   select role from public.user_roles where user_id = auth.uid() limit 1
-$;
+$$;
 
 create or replace function public.cp_current_agent_id()
 returns uuid
@@ -150,11 +153,11 @@ language sql
 stable
 security definer
 set search_path = public, pg_temp
-as $
+as $$
   select agent_id from public.user_roles
   where user_id = auth.uid() and role = 'agent'
   limit 1
-$;
+$$;
 
 create or replace function public.cp_current_customer_id()
 returns uuid
@@ -162,11 +165,11 @@ language sql
 stable
 security definer
 set search_path = public, pg_temp
-as $
+as $$
   select customer_id from public.user_roles
   where user_id = auth.uid() and role = 'customer'
   limit 1
-$;
+$$;
 
 revoke all on function public.cp_current_role() from public, anon;
 revoke all on function public.cp_current_agent_id() from public, anon;
@@ -278,7 +281,7 @@ begin
     or length(trim(p_full_name)) < 2
     or length(trim(p_full_name)) > 80
     or p_mobile is null
-    or p_mobile !~ '^[6-9][0-9]{9}
+    or p_mobile !~ '^[6-9][0-9]{9}$'
     or (p_email is not null and (length(p_email) > 160 or p_email !~* '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'))
     or p_coupon_codes is null
     or cardinality(p_coupon_codes) < 1
@@ -330,7 +333,7 @@ begin
 
   foreach v_code in array p_coupon_codes loop
     v_code := upper(trim(v_code));
-    if v_code is null or v_code !~ '^[A-Z][0-9]{1,4}
+    if v_code is null or v_code !~ '^[A-Z][0-9]{1,4}$' then
       raise exception using message = 'invalid_coupon_code';
     end if;
 
@@ -445,11 +448,13 @@ begin
     'reservation_expires_at', v_order.reservation_expires_at
   );
 end;
-$;
+$$;
 
+revoke all on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
+  from public, anon, authenticated;
+grant execute on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
+  to service_role;
 
--- Call only after an authenticated payment provider/bank verification.
--- This RPC itself does not verify an external payment.
 create or replace function public.finalize_verified_order_v1(
   p_order_id uuid,
   p_provider_reference text,
@@ -459,7 +464,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $
+as $$
 declare
   v_order public.orders%rowtype;
   v_hold_count integer;
@@ -553,450 +558,9 @@ begin
     'coupon_codes', coalesce(v_coupon_codes, '[]'::jsonb)
   );
 end;
-$;
+$$;
 
 revoke all on function public.finalize_verified_order_v1(uuid, text, integer)
   from public, anon, authenticated;
 grant execute on function public.finalize_verified_order_v1(uuid, text, integer)
-  to service_role;
-
-revoke all on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
-  from public, anon, authenticated;
-grant execute on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
-  to service_role;
-
-    or (p_email is not null and (length(p_email) > 160 or p_email !~* '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'))
-    or p_coupon_codes is null
-    or cardinality(p_coupon_codes) < 1
-    or cardinality(p_coupon_codes) > 10000
-  then
-    raise exception using message = 'invalid_request';
-  end if;
-
-  select * into v_draw
-  from public.draws
-  where draw_number = p_draw_number
-    and status = 'open'
-  for update;
-
-  if not found then
-    raise exception using message = 'draw_not_open';
-  end if;
-
-  v_quantity := cardinality(p_coupon_codes);
-  if v_quantity > v_draw.max_coupons then
-    raise exception using message = 'capacity_reached';
-  end if;
-
-  if (select count(distinct upper(trim(x))) from unnest(p_coupon_codes) as t(x)) <> v_quantity then
-    raise exception using message = 'duplicate_coupon';
-  end if;
-
-  update public.orders
-  set order_status = 'expired'
-  where draw_id = v_draw.id
-    and order_status = 'awaiting_payment'
-    and reservation_expires_at is not null
-    and reservation_expires_at <= v_now;
-
-  delete from public.order_coupon_holds
-  where draw_id = v_draw.id
-    and expires_at <= v_now;
-
-  select count(*) into v_existing_count
-  from (
-    select 1 from public.coupons where draw_id = v_draw.id
-    union all
-    select 1 from public.order_coupon_holds where draw_id = v_draw.id
-  ) allocated;
-
-  if v_existing_count + v_quantity > v_draw.max_coupons then
-    raise exception using message = 'capacity_reached';
-  end if;
-
-  foreach v_code in array p_coupon_codes loop
-    v_code := upper(trim(v_code));
-    if v_code !~ '^[A-Z][0-9]{1,4}$' then
-      raise exception using message = 'invalid_coupon_code';
-    end if;
-
-    v_series := substring(v_code from 1 for 1);
-    v_number := substring(v_code from 2)::integer;
-
-    if v_number < 1 or v_number > v_draw.numbers_per_series then
-      raise exception using message = 'invalid_coupon_code';
-    end if;
-
-    if exists (
-      select 1 from public.coupons c
-      where c.draw_id = v_draw.id
-        and c.coupon_letter = v_series
-        and c.coupon_number = v_number
-    ) or exists (
-      select 1 from public.order_coupon_holds h
-      where h.draw_id = v_draw.id
-        and h.series_letter = v_series
-        and h.coupon_number = v_number
-    ) then
-      raise exception using message = 'coupon_unavailable';
-    end if;
-
-    v_codes := array_append(v_codes, v_code);
-  end loop;
-
-  if p_agent_code is not null and length(trim(p_agent_code)) > 0 then
-    select id into v_agent_id
-    from public.agents
-    where upper(agent_code) = upper(trim(p_agent_code))
-      and active = true;
-
-    if v_agent_id is null then
-      raise exception using message = 'invalid_agent_code';
-    end if;
-  end if;
-
-  insert into public.customers(full_name, mobile, email)
-  values (trim(p_full_name), trim(p_mobile), nullif(trim(p_email), ''))
-  on conflict (mobile) do update
-    set full_name = excluded.full_name,
-        email = coalesce(excluded.email, public.customers.email)
-  returning id into v_customer_id;
-
-  v_subtotal := v_draw.ticket_price * 100 * v_quantity;
-  select total_amount_paise into v_total
-  from public.draw_price_tiers
-  where draw_id = v_draw.id
-    and quantity = v_quantity;
-
-  if v_total is null then
-    v_total := v_subtotal;
-  end if;
-
-  if v_total > v_subtotal then
-    raise exception using message = 'invalid_price_configuration';
-  end if;
-
-  v_discount := v_subtotal - v_total;
-  v_hold_until := v_now + make_interval(mins => v_draw.hold_minutes);
-
-  insert into public.orders(
-    customer_id, agent_id, draw_id, quantity,
-    subtotal_paise, discount_paise, amount_paise,
-    payment_status, order_status, payment_route,
-    idempotency_key, reservation_expires_at
-  )
-  values (
-    v_customer_id, v_agent_id, v_draw.id, v_quantity,
-    v_subtotal, v_discount, v_total,
-    'pending', 'awaiting_payment',
-    case when nextval('public.cp_order_number_seq') % 2 = 0 then 'even' else 'odd' end,
-    p_idempotency_key, v_hold_until
-  )
-  returning * into v_order;
-
-  foreach v_code in array v_codes loop
-    v_series := substring(v_code from 1 for 1);
-    v_number := substring(v_code from 2)::integer;
-
-    insert into public.order_coupon_holds(
-      order_id, draw_id, series_letter, coupon_number, expires_at
-    )
-    values (
-      v_order.id, v_draw.id, v_series, v_number, v_hold_until
-    );
-  end loop;
-
-  return jsonb_build_object(
-    'order_code', v_order.order_code,
-    'order_number', v_order.order_number,
-    'payment_route', v_order.payment_route,
-    'order_status', v_order.order_status,
-    'payment_status', v_order.payment_status,
-    'coupon_codes', to_jsonb(v_codes),
-    'quantity', v_order.quantity,
-    'subtotal_paise', v_order.subtotal_paise,
-    'discount_paise', v_order.discount_paise,
-    'amount_paise', v_order.amount_paise,
-    'reservation_expires_at', v_order.reservation_expires_at
-  );
-end;
-$$;
-
-revoke all on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
-  from public, anon, authenticated;
-grant execute on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
-  to service_role;
- then
-      raise exception using message = 'invalid_coupon_code';
-    end if;
-
-    v_series := substring(v_code from 1 for 1);
-    v_number := substring(v_code from 2)::integer;
-
-    if v_number < 1 or v_number > v_draw.numbers_per_series then
-      raise exception using message = 'invalid_coupon_code';
-    end if;
-
-    if exists (
-      select 1 from public.coupons c
-      where c.draw_id = v_draw.id
-        and c.coupon_letter = v_series
-        and c.coupon_number = v_number
-    ) or exists (
-      select 1 from public.order_coupon_holds h
-      where h.draw_id = v_draw.id
-        and h.series_letter = v_series
-        and h.coupon_number = v_number
-    ) then
-      raise exception using message = 'coupon_unavailable';
-    end if;
-
-    v_codes := array_append(v_codes, v_code);
-  end loop;
-
-  if p_agent_code is not null and length(trim(p_agent_code)) > 0 then
-    select id into v_agent_id
-    from public.agents
-    where upper(agent_code) = upper(trim(p_agent_code))
-      and active = true;
-
-    if v_agent_id is null then
-      raise exception using message = 'invalid_agent_code';
-    end if;
-  end if;
-
-  insert into public.customers(full_name, mobile, email)
-  values (trim(p_full_name), trim(p_mobile), nullif(trim(p_email), ''))
-  on conflict (mobile) do update
-    set full_name = excluded.full_name,
-        email = coalesce(excluded.email, public.customers.email)
-  returning id into v_customer_id;
-
-  v_subtotal := v_draw.ticket_price * 100 * v_quantity;
-  select total_amount_paise into v_total
-  from public.draw_price_tiers
-  where draw_id = v_draw.id
-    and quantity = v_quantity;
-
-  if v_total is null then
-    v_total := v_subtotal;
-  end if;
-
-  if v_total > v_subtotal then
-    raise exception using message = 'invalid_price_configuration';
-  end if;
-
-  v_discount := v_subtotal - v_total;
-  v_hold_until := v_now + make_interval(mins => v_draw.hold_minutes);
-
-  v_order_number := nextval('public.cp_order_number_seq');
-
-  insert into public.orders(
-    order_number, customer_id, agent_id, draw_id, quantity,
-    subtotal_paise, discount_paise, amount_paise,
-    payment_status, order_status, payment_route,
-    idempotency_key, reservation_expires_at
-  )
-  values (
-    v_order_number, v_customer_id, v_agent_id, v_draw.id, v_quantity,
-    v_subtotal, v_discount, v_total,
-    'pending', 'awaiting_payment',
-    case when mod(v_order_number, 2) = 0 then 'even' else 'odd' end,
-    p_idempotency_key, v_hold_until
-  )
-  returning * into v_order;
-
-  foreach v_code in array v_codes loop
-    v_series := substring(v_code from 1 for 1);
-    v_number := substring(v_code from 2)::integer;
-
-    insert into public.order_coupon_holds(
-      order_id, draw_id, series_letter, coupon_number, expires_at
-    )
-    values (
-      v_order.id, v_draw.id, v_series, v_number, v_hold_until
-    );
-  end loop;
-
-  return jsonb_build_object(
-    'order_code', v_order.order_code,
-    'order_number', v_order.order_number,
-    'payment_route', v_order.payment_route,
-    'order_status', v_order.order_status,
-    'payment_status', v_order.payment_status,
-    'coupon_codes', to_jsonb(v_codes),
-    'quantity', v_order.quantity,
-    'subtotal_paise', v_order.subtotal_paise,
-    'discount_paise', v_order.discount_paise,
-    'amount_paise', v_order.amount_paise,
-    'reservation_expires_at', v_order.reservation_expires_at
-  );
-end;
-$$;
-
-revoke all on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
-  from public, anon, authenticated;
-grant execute on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
-  to service_role;
-
-    or (p_email is not null and (length(p_email) > 160 or p_email !~* '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'))
-    or p_coupon_codes is null
-    or cardinality(p_coupon_codes) < 1
-    or cardinality(p_coupon_codes) > 10000
-  then
-    raise exception using message = 'invalid_request';
-  end if;
-
-  select * into v_draw
-  from public.draws
-  where draw_number = p_draw_number
-    and status = 'open'
-  for update;
-
-  if not found then
-    raise exception using message = 'draw_not_open';
-  end if;
-
-  v_quantity := cardinality(p_coupon_codes);
-  if v_quantity > v_draw.max_coupons then
-    raise exception using message = 'capacity_reached';
-  end if;
-
-  if (select count(distinct upper(trim(x))) from unnest(p_coupon_codes) as t(x)) <> v_quantity then
-    raise exception using message = 'duplicate_coupon';
-  end if;
-
-  update public.orders
-  set order_status = 'expired'
-  where draw_id = v_draw.id
-    and order_status = 'awaiting_payment'
-    and reservation_expires_at is not null
-    and reservation_expires_at <= v_now;
-
-  delete from public.order_coupon_holds
-  where draw_id = v_draw.id
-    and expires_at <= v_now;
-
-  select count(*) into v_existing_count
-  from (
-    select 1 from public.coupons where draw_id = v_draw.id
-    union all
-    select 1 from public.order_coupon_holds where draw_id = v_draw.id
-  ) allocated;
-
-  if v_existing_count + v_quantity > v_draw.max_coupons then
-    raise exception using message = 'capacity_reached';
-  end if;
-
-  foreach v_code in array p_coupon_codes loop
-    v_code := upper(trim(v_code));
-    if v_code !~ '^[A-Z][0-9]{1,4}$' then
-      raise exception using message = 'invalid_coupon_code';
-    end if;
-
-    v_series := substring(v_code from 1 for 1);
-    v_number := substring(v_code from 2)::integer;
-
-    if v_number < 1 or v_number > v_draw.numbers_per_series then
-      raise exception using message = 'invalid_coupon_code';
-    end if;
-
-    if exists (
-      select 1 from public.coupons c
-      where c.draw_id = v_draw.id
-        and c.coupon_letter = v_series
-        and c.coupon_number = v_number
-    ) or exists (
-      select 1 from public.order_coupon_holds h
-      where h.draw_id = v_draw.id
-        and h.series_letter = v_series
-        and h.coupon_number = v_number
-    ) then
-      raise exception using message = 'coupon_unavailable';
-    end if;
-
-    v_codes := array_append(v_codes, v_code);
-  end loop;
-
-  if p_agent_code is not null and length(trim(p_agent_code)) > 0 then
-    select id into v_agent_id
-    from public.agents
-    where upper(agent_code) = upper(trim(p_agent_code))
-      and active = true;
-
-    if v_agent_id is null then
-      raise exception using message = 'invalid_agent_code';
-    end if;
-  end if;
-
-  insert into public.customers(full_name, mobile, email)
-  values (trim(p_full_name), trim(p_mobile), nullif(trim(p_email), ''))
-  on conflict (mobile) do update
-    set full_name = excluded.full_name,
-        email = coalesce(excluded.email, public.customers.email)
-  returning id into v_customer_id;
-
-  v_subtotal := v_draw.ticket_price * 100 * v_quantity;
-  select total_amount_paise into v_total
-  from public.draw_price_tiers
-  where draw_id = v_draw.id
-    and quantity = v_quantity;
-
-  if v_total is null then
-    v_total := v_subtotal;
-  end if;
-
-  if v_total > v_subtotal then
-    raise exception using message = 'invalid_price_configuration';
-  end if;
-
-  v_discount := v_subtotal - v_total;
-  v_hold_until := v_now + make_interval(mins => v_draw.hold_minutes);
-
-  insert into public.orders(
-    customer_id, agent_id, draw_id, quantity,
-    subtotal_paise, discount_paise, amount_paise,
-    payment_status, order_status, payment_route,
-    idempotency_key, reservation_expires_at
-  )
-  values (
-    v_customer_id, v_agent_id, v_draw.id, v_quantity,
-    v_subtotal, v_discount, v_total,
-    'pending', 'awaiting_payment',
-    case when nextval('public.cp_order_number_seq') % 2 = 0 then 'even' else 'odd' end,
-    p_idempotency_key, v_hold_until
-  )
-  returning * into v_order;
-
-  foreach v_code in array v_codes loop
-    v_series := substring(v_code from 1 for 1);
-    v_number := substring(v_code from 2)::integer;
-
-    insert into public.order_coupon_holds(
-      order_id, draw_id, series_letter, coupon_number, expires_at
-    )
-    values (
-      v_order.id, v_draw.id, v_series, v_number, v_hold_until
-    );
-  end loop;
-
-  return jsonb_build_object(
-    'order_code', v_order.order_code,
-    'order_number', v_order.order_number,
-    'payment_route', v_order.payment_route,
-    'order_status', v_order.order_status,
-    'payment_status', v_order.payment_status,
-    'coupon_codes', to_jsonb(v_codes),
-    'quantity', v_order.quantity,
-    'subtotal_paise', v_order.subtotal_paise,
-    'discount_paise', v_order.discount_paise,
-    'amount_paise', v_order.amount_paise,
-    'reservation_expires_at', v_order.reservation_expires_at
-  );
-end;
-$$;
-
-revoke all on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
-  from public, anon, authenticated;
-grant execute on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
   to service_role;
