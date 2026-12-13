@@ -16,7 +16,12 @@ async function sendTitan(env, to = "sheshu@classicpage.in", subject = "CRM email
     const reader = socket.readable.getReader();
     const writer = socket.writable.getWriter();
     const enc = new TextEncoder(), dec = new TextDecoder();
-    const base64 = value => btoa(String.fromCharCode(...enc.encode(value)));
+    const base64 = value => {
+      const bytes=enc.encode(value);
+      let binary="";
+      for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+      return btoa(binary);
+    };
     let buffer = "";
     async function step(label, command, expected) {
       stage = label;
@@ -254,6 +259,8 @@ async function syncOrderToSheet(env, orderId, couponCodes, verifiedReference, ev
         "Draw: " + payload.draw_number,
         "Order reference: " + order.order_code,
         (verified ? "Confirmed tickets: " : "Reserved numbers: ") + (tickets.join(", ") || "See order details"),
+        ...(verified ? tickets.map((number,i) => "Receipt " + number + " | Ticket " + number + " | INR " +
+          ((Math.floor(order.amount_paise/order.quantity)+(i<order.amount_paise%order.quantity?1:0))/100).toFixed(2)) : []),
         "Quantity: " + order.quantity,
         "Amount: INR " + (order.amount_paise / 100).toFixed(2),
         verified ? "The owner has verified your payment." :
@@ -277,10 +284,60 @@ async function syncOrderToSheet(env, orderId, couponCodes, verifiedReference, ev
   }
 }
 
+async function rows(env, path) {
+  const response = await serviceJson(env, "/rest/v1/" + path);
+  if (!response.ok) throw Error("database-unavailable");
+  return response.json();
+}
+const ticketCode = (letter,n) => letter + String(n).padStart(3,"0");
+async function issuedTickets(env,id) {
+  const codes = [];
+  for(let offset=0;offset<=10000;offset+=500){
+    const batch=await rows(env,"coupons?order_id=eq."+encodeURIComponent(id)+"&select=coupon_letter,coupon_number&order=coupon_letter.asc,coupon_number.asc&limit=500&offset="+offset);
+    for(const r of batch) codes.push(ticketCode(r.coupon_letter,r.coupon_number));
+    if(batch.length<500) break;
+  }
+  return codes;
+}
+async function inventory(env,url) {
+  const page=Number(url.searchParams.get("page"));
+  if(!Number.isInteger(page)||page<0||page>99)return jsonResponse({error:"bad-page"},400);
+  const [d]=await rows(env,"draws?draw_number=eq.6&select=id,status,ticket_price&limit=1");
+  if(!d)throw Error();
+  const open=d.status==="open" && d.ticket_price===499 && env.ORDER_API_ENABLED==="true" &&
+    env.MANUAL_REVIEW_ENABLED==="true" && !!env.TURNSTILE_SECRET_KEY && !!env.TURNSTILE_SITE_KEY;
+  if(!open)return jsonResponse({mode:d.status==="draft"?"test":"closed",held:[],sold:[]});
+  const letter=String.fromCharCode(65+Math.floor(page/10)), start=page%10*100+1;
+  const filter="?select=coupon_number&draw_id=eq."+d.id+"&coupon_number=gte."+start+"&coupon_number=lt."+(start+100);
+  const [held,sold]=await Promise.all([
+    rows(env,"order_coupon_holds"+filter+"&series_letter=eq."+letter+"&expires_at=gt."+new Date().toISOString()),
+    rows(env,"coupons"+filter+"&coupon_letter=eq."+letter)
+  ]);
+  const code=r=>ticketCode(letter,r.coupon_number);
+  return jsonResponse({mode:"live",siteKey:env.TURNSTILE_SITE_KEY,held:held.map(code),sold:sold.map(code)});
+}
+async function receiptStatus(request,env,origin) {
+  if(request.method!=="POST"||!ALLOWED_ORIGINS.has(origin))return jsonResponse({error:"forbidden"},403,origin);
+  const b=await parseJson(request);
+  if(![b?.orderId,b?.key].every(v=>typeof v==="string"&&/^[0-9a-f-]{36}$/i.test(v)))return jsonResponse({error:"invalid"},400,origin);
+  const [o]=await rows(env,"orders?id=eq."+b.orderId+"&idempotency_key=eq."+b.key+"&select=id,amount_paise,quantity,order_status,payment_status,reservation_expires_at");
+  if(!o)return jsonResponse({error:"unavailable"},404,origin);
+  if(o.order_status==="confirmed"&&o.payment_status==="verified"){
+    const codes=await issuedTickets(env,o.id);
+    if(codes.length!==o.quantity)throw Error();
+    return jsonResponse({state:"confirmed",codes,amount:o.amount_paise},200,origin);
+  }
+  return jsonResponse({state:o.order_status==="awaiting_payment"&&Date.parse(o.reservation_expires_at)>Date.now()?"pending":"expired"},200,origin);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || (request.method==="GET"?url.origin:"");
+    try {
+      if(url.pathname==="/api/tickets" && request.method==="GET")return await inventory(env,url);
+      if(url.pathname==="/api/receipt")return await receiptStatus(request,env,origin);
+    }catch{return jsonResponse({error:"try-again"},503,origin)}
     if(url.pathname==="/api/config") return jsonResponse({url:env.SUPABASE_URL,key:env.SUPABASE_PUBLISHABLE_KEY,siteKey:env.TURNSTILE_SITE_KEY,open:!!(env.ORDER_API_ENABLED==="true"&&env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY&&env.SUPABASE_SECRET_KEY)},200);
 
     if (url.pathname === "/api/health") {
@@ -487,6 +544,9 @@ export default {
         });
         if (!finalized.ok) return jsonResponse({ error: "payment-verification-failed" }, 409, origin);
         const result = await finalized.json();
+        // Read the stored numbers, including series boundaries such as A1000.
+        result.coupon_codes = await issuedTickets(env,orderId);
+        if(!result.coupon_codes.length) return jsonResponse({error:"payment-recorded-retry-receipts"},503,origin);
         const sheetSync = await syncOrderToSheet(env, orderId, result.coupon_codes || [], reference, "payment_verified", {ctx});
         return jsonResponse({
           ...result,
@@ -682,3 +742,4 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
+
