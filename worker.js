@@ -13,7 +13,7 @@ function jsonResponse(body, status, origin = "") {
   if (ALLOWED_ORIGINS.has(origin)) {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    headers.set("Access-Control-Allow-Headers", "Content-Type");
+    headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
   }
   return new Response(JSON.stringify(body), { status, headers });
 }
@@ -50,10 +50,142 @@ async function verifyTurnstile(token, secret, request) {
     (result.hostname === "classicpage.in" || result.hostname === "www.classicpage.in");
 }
 
+
+async function serviceJson(env, path, init = {}) {
+  const baseUrl = env.SUPABASE_URL.endsWith("/") ? env.SUPABASE_URL.slice(0, -1) : env.SUPABASE_URL;
+  const headers = new Headers(init.headers || {});
+  headers.set("apikey", env.SUPABASE_SECRET_KEY);
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  return fetch(baseUrl + path, { ...init, headers });
+}
+
+async function authenticatedActor(request, env) {
+  const authorization = request.headers.get("Authorization") || "";
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  if (!match || !env.SUPABASE_PUBLISHABLE_KEY || !env.SUPABASE_SECRET_KEY) return null;
+
+  const baseUrl = env.SUPABASE_URL.endsWith("/") ? env.SUPABASE_URL.slice(0, -1) : env.SUPABASE_URL;
+  const authResponse = await fetch(baseUrl + "/auth/v1/user", {
+    headers: {
+      "apikey": env.SUPABASE_PUBLISHABLE_KEY,
+      "Authorization": "Bearer " + match[1]
+    }
+  });
+  if (!authResponse.ok) return null;
+  const user = await authResponse.json();
+  if (!user || typeof user.id !== "string") return null;
+
+  const roleResponse = await serviceJson(
+    env,
+    "/rest/v1/user_roles?select=role,agent_id,customer_id&user_id=eq." + encodeURIComponent(user.id) + "&limit=1"
+  );
+  if (!roleResponse.ok) return null;
+  const roles = await roleResponse.json();
+  if (!Array.isArray(roles) || !roles.length) return null;
+  if(roles[0].role==="agent"){
+    const res=await serviceJson(env,"/rest/v1/agents?select=agent_code&active=eq.true&id=eq."+roles[0].agent_id+"&auth_user_id=eq."+user.id);
+    if(!res.ok)return null;
+    const [agent]=await res.json();
+    if(!agent)return null;
+    roles[0].agent_code=agent.agent_code;
+  }
+  return { user, ...roles[0] };
+}
+
+async function parseJson(request) {
+  if (!(request.headers.get("Content-Type") || "").toLowerCase().includes("application/json")) return null;
+  try {
+    const raw = await request.text();
+    if (raw.length > 32000) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function randomAgentCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+}
+
+async function syncOrderToSheet(env, orderId, couponCodes, verifiedReference, event, extra = {}) {
+  if (!env.SHEETS_WEBHOOK_URL || !env.SHEETS_WEBHOOK_SECRET) return "not-configured";
+  try {
+    const orderResponse = await serviceJson(env, "/rest/v1/orders?id=eq." + encodeURIComponent(orderId) + "&select=id,order_code,order_number,customer_id,agent_id,draw_id,quantity,amount_paise,payment_upi_id,created_at,purchase_latitude,purchase_longitude,purchase_accuracy_m,location_captured_at&limit=1");
+    if (!orderResponse.ok) return "failed";
+    const [order] = await orderResponse.json();
+    if (!order) return "failed";
+
+    const heldResponse = event === "order_pending"
+      ? await serviceJson(env, "/rest/v1/order_coupon_holds?order_id=eq." + encodeURIComponent(order.id) + "&select=series_letter,coupon_number&order=series_letter.asc,coupon_number.asc")
+      : new Response("[]", { status: 200 });
+    if (!heldResponse.ok) return "failed";
+    const heldRows = await heldResponse.json();
+    const heldCouponCodes = Array.isArray(heldRows)
+      ? heldRows.map(row => row.series_letter + String(row.coupon_number).padStart(3, "0"))
+      : [];
+
+    const [customerResponse, drawResponse, agentResponse] = await Promise.all([
+      serviceJson(env, "/rest/v1/customers?id=eq." + encodeURIComponent(order.customer_id) + "&select=full_name,mobile,email&limit=1"),
+      serviceJson(env, "/rest/v1/draws?id=eq." + encodeURIComponent(order.draw_id) + "&select=draw_number,title&limit=1"),
+      order.agent_id
+        ? serviceJson(env, "/rest/v1/agents?id=eq." + encodeURIComponent(order.agent_id) + "&select=agent_code,display_name&limit=1")
+        : Promise.resolve(new Response("[]", { status: 200 }))
+    ]);
+    if (!customerResponse.ok || !drawResponse.ok || !agentResponse.ok) return "failed";
+    const [customer] = await customerResponse.json();
+    const [draw] = await drawResponse.json();
+    const [agent] = await agentResponse.json();
+
+    const response = await fetch(env.SHEETS_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        secret: env.SHEETS_WEBHOOK_SECRET,
+        event,
+        order_status: event === "payment_verified" ? "confirmed" : "awaiting_payment",
+        payment_uri: extra.paymentUri || "",
+        order_id: order.id,
+        order_code: order.order_code,
+        order_number: order.order_number,
+        draw_number: draw?.draw_number ?? "",
+        draw_title: draw?.title ?? "",
+        buyer_name: customer?.full_name ?? "",
+        buyer_mobile: customer?.mobile ?? "",
+        buyer_email: customer?.email ?? "",
+        agent_code: agent?.agent_code ?? "",
+        quantity: order.quantity,
+        amount_paise: order.amount_paise,
+        upi_id: order.payment_upi_id,
+        payment_reference: verifiedReference,
+        coupon_codes: couponCodes,
+        held_coupon_codes: heldCouponCodes,
+        created_at: order.created_at,
+        verified_at: event === "payment_verified" ? new Date().toISOString() : "",
+        location_latitude: order.purchase_latitude ?? "",
+        location_longitude: order.purchase_longitude ?? "",
+        location_accuracy_m: order.purchase_accuracy_m ?? "",
+        location_captured_at: order.location_captured_at ?? ""
+      })
+    });
+    if (!response.ok) return "failed";
+    try {
+      const result = await response.json();
+      return result && result.ok ? (result.email_status === "sent" ? "sheet-and-email-sent" : "sheet-synced-email-not-sent") : "failed";
+    } catch {
+      return "sheet-synced-email-status-unknown";
+    }
+  } catch {
+    return "failed";
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const origin = request.headers.get("Origin") || "";
+    const origin = request.headers.get("Origin") || (request.method==="GET"?url.origin:"");
+    if(url.pathname==="/api/config") return jsonResponse({url:env.SUPABASE_URL,key:env.SUPABASE_PUBLISHABLE_KEY,siteKey:env.TURNSTILE_SITE_KEY,open:!!(env.ORDER_API_ENABLED==="true"&&env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY&&env.SUPABASE_SECRET_KEY)},200);
 
     if (url.pathname === "/api/health") {
       if (request.method !== "GET") {
@@ -79,6 +211,179 @@ export default {
         );
       } catch {
         return jsonResponse({ ok: false, status: "database-unreachable" }, 502, origin);
+      }
+    }
+
+
+    if (url.pathname === "/api/session" || url.pathname === "/api/dashboard/summary") {
+      if (request.method !== "GET") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
+      if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
+      try {
+        const actor = await authenticatedActor(request, env);
+        if (!actor) return jsonResponse({ error: "authentication-required" }, 401, origin);
+        if (url.pathname === "/api/session") {
+          return jsonResponse({
+            user_id: actor.user.id,
+            email: actor.user.email || null,
+            role: actor.role,
+            agent_code:actor.agent_code, agent_id: actor.agent_id || null
+          }, 200, origin);
+        }
+        if (!["owner", "agent"].includes(actor.role)) {
+          return jsonResponse({ error: "dashboard-access-denied" }, 403, origin);
+        }
+        const drawText = url.searchParams.get("drawNumber");
+        const drawNumber = drawText === null || drawText === "" ? null : Number(drawText);
+        if (drawNumber !== null && (!Number.isInteger(drawNumber) || drawNumber < 1 || drawNumber > 999)) {
+          return jsonResponse({ error: "invalid-draw-number" }, 400, origin);
+        }
+        const response = await serviceJson(env, "/rest/v1/rpc/cp_dashboard_summary_v1", {
+          method: "POST",
+          body: JSON.stringify({ p_actor_id: actor.user.id, p_draw_number: drawNumber })
+        });
+        if (!response.ok) return jsonResponse({ error: "dashboard-unavailable" }, 502, origin);
+        return jsonResponse(await response.json(), 200, origin);
+      } catch {
+        return jsonResponse({ error: "dashboard-unavailable" }, 502, origin);
+      }
+    }
+
+    if (url.pathname === "/api/agent/orders") {
+      if (request.method !== "GET") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
+      if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
+      try {
+        const actor = await authenticatedActor(request, env);
+        if (!actor) return jsonResponse({ error: "authentication-required" }, 401, origin);
+        if (actor.role !== "agent") return jsonResponse({ error: "agent-access-required" }, 403, origin);
+        const drawText = url.searchParams.get("drawNumber");
+        const drawNumber = drawText === null || drawText === "" ? null : Number(drawText);
+        if (drawNumber !== null && (!Number.isInteger(drawNumber) || drawNumber < 1 || drawNumber > 999)) {
+          return jsonResponse({ error: "invalid-draw-number" }, 400, origin);
+        }
+        const response = await serviceJson(env, "/rest/v1/rpc/cp_agent_order_list_v1", {
+          method: "POST",
+          body: JSON.stringify({ p_actor_id: actor.user.id, p_draw_number: drawNumber })
+        });
+        if (!response.ok) return jsonResponse({ error: "agent-orders-unavailable" }, 502, origin);
+        return jsonResponse({ orders: await response.json() }, 200, origin);
+      } catch {
+        return jsonResponse({ error: "agent-orders-unavailable" }, 502, origin);
+      }
+    }
+
+    if (url.pathname === "/api/owner/orders") {
+      if (request.method !== "GET") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
+      if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
+      try {
+        const actor = await authenticatedActor(request, env);
+        if (!actor) return jsonResponse({ error: "authentication-required" }, 401, origin);
+        if (actor.role !== "owner") return jsonResponse({ error: "owner-access-required" }, 403, origin);
+        const drawText = url.searchParams.get("drawNumber");
+        const status = url.searchParams.get("status");
+        const drawNumber = drawText === null || drawText === "" ? null : Number(drawText);
+        if (drawNumber !== null && (!Number.isInteger(drawNumber) || drawNumber < 1 || drawNumber > 999)) {
+          return jsonResponse({ error: "invalid-draw-number" }, 400, origin);
+        }
+        const allowedStatuses = new Set(["awaiting_payment", "payment_claimed", "confirmed", "expired", "cancelled", "refunded"]);
+        if (status && !allowedStatuses.has(status)) return jsonResponse({ error: "invalid-status" }, 400, origin);
+        const response = await serviceJson(env, "/rest/v1/rpc/cp_owner_order_queue_v1", {
+          method: "POST",
+          body: JSON.stringify({ p_actor_id: actor.user.id, p_draw_number: drawNumber, p_status: status || null })
+        });
+        if (!response.ok) return jsonResponse({ error: "order-queue-unavailable" }, 502, origin);
+        return jsonResponse({ orders: await response.json() }, 200, origin);
+      } catch {
+        return jsonResponse({ error: "order-queue-unavailable" }, 502, origin);
+      }
+    }
+
+    if (url.pathname === "/api/owner/agents") {
+      if (request.method !== "POST") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
+      if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
+      try {
+        const actor = await authenticatedActor(request, env);
+        if (!actor) return jsonResponse({ error: "authentication-required" }, 401, origin);
+        if (actor.role !== "owner") return jsonResponse({ error: "owner-access-required" }, 403, origin);
+        const body = await parseJson(request);
+        const displayName = typeof body?.displayName === "string" ? body.displayName.trim() : "";
+        const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+        if (displayName.length < 2 || displayName.length > 80 || email.length > 160 ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return jsonResponse({ error: "invalid-agent-details" }, 400, origin);
+        }
+        const code = randomAgentCode();
+        const invite = await serviceJson(env, "/auth/v1/admin/generate_link?redirect_to=https%3A%2F%2Fclassicpage.in%2Fdashboard", {
+          method: "POST",
+          body: JSON.stringify({
+            type: "invite",
+            email,
+            options: { data: { classicpage_role: "agent" } }
+          })
+        });
+        if (!invite.ok) return jsonResponse({ error: "agent-invite-failed" }, 502, origin);
+        const inviteData = await invite.json();
+        const authUserId = inviteData?.user?.id ?? inviteData?.id;
+        if (typeof authUserId !== "string") return jsonResponse({ error: "agent-invite-failed" }, 502, origin);
+
+        const created = await serviceJson(env, "/rest/v1/rpc/cp_create_agent_v1", {
+          method: "POST",
+          body: JSON.stringify({
+            p_actor_id: actor.user.id,
+            p_auth_user_id: authUserId,
+            p_display_name: displayName,
+            p_agent_code: code
+          })
+        });
+        if (!created.ok) {
+          return jsonResponse({ error: "agent-record-creation-failed" }, 502, origin);
+        }
+        const agent = await created.json();
+        return jsonResponse({
+          agent,
+          email,
+          invite_link: typeof inviteData.action_link === "string" ? inviteData.action_link : null,
+          note: "Share the one-time invite link securely. The agent must set their own password."
+        }, 201, origin);
+      } catch {
+        return jsonResponse({ error: "agent-invite-failed" }, 502, origin);
+      }
+    }
+
+    const verifyMatch = url.pathname.match(/^\/api\/owner\/orders\/([0-9a-f-]{36})\/verify-payment$/i);
+    if (verifyMatch) {
+      if(env.MANUAL_REVIEW_ENABLED!=="true")return jsonResponse({error:"review-disabled"},503);
+      if (request.method !== "POST") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
+      if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
+      try {
+        const actor = await authenticatedActor(request, env);
+        if (!actor) return jsonResponse({ error: "authentication-required" }, 401, origin);
+        if (actor.role !== "owner") return jsonResponse({ error: "owner-access-required" }, 403, origin);
+        const body = await parseJson(request);
+        const reference = typeof body?.paymentReference === "string" ? body.paymentReference.trim() : "";
+        const amountPaise = Number(body?.amountPaise);
+        if (body?.checkedBankStatement !== true || reference.length < 4 || reference.length > 160 ||
+            !Number.isInteger(amountPaise) || amountPaise < 1) {
+          return jsonResponse({ error: "manual-verification-confirmation-required" }, 400, origin);
+        }
+        const orderId = verifyMatch[1];
+        const finalized = await serviceJson(env, "/rest/v1/rpc/finalize_verified_order_v1", {
+          method: "POST",
+          body: JSON.stringify({
+            p_order_id: orderId,
+            p_provider_reference: reference,
+            p_verified_amount_paise: amountPaise
+          })
+        });
+        if (!finalized.ok) return jsonResponse({ error: "payment-verification-failed" }, 409, origin);
+        const result = await finalized.json();
+        const sheetSync = await syncOrderToSheet(env, orderId, result.coupon_codes || [], reference, "payment_verified");
+        return jsonResponse({
+          ...result,
+          verification_method: "owner_manual_statement_review",
+          sheet_sync: sheetSync
+        }, 200, origin);
+      } catch {
+        return jsonResponse({ error: "payment-verification-failed" }, 502, origin);
       }
     }
 
@@ -143,18 +448,29 @@ export default {
       const turnstileToken = typeof body.turnstileToken === "string"
         ? body.turnstileToken.trim()
         : "";
+      const location = body.location && typeof body.location === "object" &&
+        body.location.consent === true ? body.location : null;
+      const latitude = location && Number.isFinite(location.latitude) ? location.latitude : null;
+      const longitude = location && Number.isFinite(location.longitude) ? location.longitude : null;
+      const accuracyM = location && Number.isFinite(location.accuracyM) ? location.accuracyM : null;
+      const locationValid = latitude === null && longitude === null && accuracyM === null
+        ? true
+        : latitude !== null && latitude >= -90 && latitude <= 90 &&
+          longitude !== null && longitude >= -180 && longitude <= 180 &&
+          accuracyM !== null && accuracyM >= 0 && accuracyM <= 100000;
 
       if (
         fullName.length < 2 || fullName.length > 80 ||
         !/^[6-9][0-9]{9}$/.test(mobile) ||
-        (email && (email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) ||
+        (email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) ||
         !Number.isInteger(drawNumber) || drawNumber < 1 || drawNumber > 999 ||
         couponCodes.length < 1 || couponCodes.length > 10000 ||
         couponCodes.some(code => !/^[A-Z][0-9]{1,4}$/.test(code)) ||
         new Set(couponCodes).size !== couponCodes.length ||
         (agentCode && !/^[A-Z0-9_-]{2,32}$/.test(agentCode)) ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey) ||
-        !turnstileToken
+        !turnstileToken ||
+        !locationValid
       ) {
         return jsonResponse({ error: "invalid-request" }, 400, origin);
       }
@@ -203,9 +519,30 @@ export default {
           typeof result.payment_upi_id !== "string" ||
           !/^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$/.test(result.payment_upi_id) ||
           !Number.isInteger(result.amount_paise) ||
-          typeof result.order_code !== "string"
+          typeof result.order_code !== "string" ||
+          typeof result.order_id !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(result.order_id)
         ) {
           return jsonResponse({ error: "payment-route-unavailable" }, 502, origin);
+        }
+
+        let locationStored = false;
+        if (result.order_id && latitude !== null && env.SUPABASE_SECRET_KEY) {
+          const locationResponse = await serviceJson(
+            env,
+            "/rest/v1/orders?id=eq." + encodeURIComponent(result.order_id),
+            {
+              method: "PATCH",
+              headers: { "Prefer": "return=minimal" },
+              body: JSON.stringify({
+                purchase_latitude: latitude,
+                purchase_longitude: longitude,
+                purchase_accuracy_m: accuracyM,
+                location_captured_at: new Date().toISOString()
+              })
+            }
+          );
+          locationStored = locationResponse.ok;
         }
 
         const paymentUri = new URL("upi://pay");
@@ -215,10 +552,16 @@ export default {
         paymentUri.searchParams.set("tr", result.order_code);
         paymentUri.searchParams.set("tn", "Classic Page " + result.order_code);
 
+        const sheetSync = result.order_id
+          ? await syncOrderToSheet(env, result.order_id, [], "", "order_pending", { paymentUri: paymentUri.toString() })
+          : "not-configured";
+
         return jsonResponse({
           ...result,
           payment_uri: paymentUri.toString(),
-          payment_note: "Payment is pending and has not been independently verified."
+          payment_note: "Payment is pending until the owner checks the UPI/bank statement.",
+          location_recorded: locationStored,
+          sheet_sync: sheetSync
         }, 201, origin);
       } catch {
         return jsonResponse({ error: "order-service-unavailable" }, 502, origin);
