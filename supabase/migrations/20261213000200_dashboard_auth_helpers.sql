@@ -20,7 +20,7 @@ begin
   select role, agent_id into v_role, v_agent_id
   from public.user_roles where user_id = p_actor_id;
 
-  if v_role not in ('owner', 'agent') then
+  if v_role is null or v_role not in ('owner', 'agent') then
     raise exception using message = 'dashboard_access_denied';
   end if;
 
