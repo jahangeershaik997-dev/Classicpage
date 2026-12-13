@@ -34,3 +34,14 @@ The order API requires `ORDER_API_ENABLED=true`, both secrets, and a valid Cloud
 - Add authentication and private customer/agent/owner views.
 - Implement verified-payment coupon issuance and approved notifications.
 - Integrate the frontend only after the backend is reviewed and tested with synthetic data.
+
+## Owner & Agent Dashboard UI Prototype (`dashboard.html`)
+
+`dashboard.html` is a static, black-and-gold UI prototype with no fake data and no live Supabase/API connections. Before connecting it to production:
+
+1. **Authentication & RLS:** Require Supabase Auth with `user_roles` (`owner` vs `agent`) enforced via Row-Level Security (RLS) or authenticated Worker endpoints. Frontend role switching is for layout preview only.
+2. **Future Owner Endpoints/Queries:**
+   - `GET /api/owner/summary?draw=<drawNumber>` — aggregate order count, confirmed coupon count, total sales (`amount_paise`), and active agent count for the selected draw.
+   - `GET /api/owner/agents?draw=<drawNumber>` — per-agent order count, confirmed coupon count, and total sales.
+3. **Future Agent Endpoint/Query:**
+   - `GET /api/agent/summary` — scoped to the authenticated agent's `agent_code` from `user_roles`, returning their referral link, confirmed order count, coupons sold, and total sales.
