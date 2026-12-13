@@ -4,7 +4,7 @@ This branch adds the first server-side order reservation layer. It is intentiona
 
 ## What the migration adds
 
-- A global sequential order number. Odd and even orders are tagged for the corresponding UPI route; no UPI ID is selected by this migration.
+- A global sequential order number. Odd orders use the first supplied UPI ID (60E1596B75@mairtel); even orders use the second (9951025098-2@ybl). A mixed basket remains one order and one UPI payment route.
 - Coupon holds with a database uniqueness constraint and configurable expiry.
 - A private RPC, `reserve_order_v1`, that validates the draw, contact fields, coupon codes, agent referral, capacity, and amount, then creates an awaiting-payment order and holds the selected coupons in one database transaction.
 - Exact-quantity price tiers so approved bundle prices can be configured in the database.
@@ -29,7 +29,7 @@ The order API requires `ORDER_API_ENABLED=true`, both secrets, and a valid Cloud
 
 - Confirm the applicable draw eligibility and rules.
 - Configure an open draw and final ticket counts/pricing; confirm the bulk discount schedule.
-- Confirm which UPI ID is assigned to odd and even order numbers.
+- Verify the two UPI IDs and beneficiary names before enabling a real payment link.
 - Choose an accepted payment confirmation method. A reservation or UPI app handoff is not payment verification.
 - Add authentication and private customer/agent/owner views.
 - Implement verified-payment coupon issuance and approved notifications.
