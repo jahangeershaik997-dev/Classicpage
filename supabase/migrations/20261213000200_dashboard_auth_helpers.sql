@@ -110,3 +110,62 @@ $$;
 
 revoke all on function public.cp_create_agent_v1(uuid, uuid, text, text) from public, anon, authenticated;
 grant execute on function public.cp_create_agent_v1(uuid, uuid, text, text) to service_role;
+
+create or replace function public.cp_agent_order_list_v1(
+  p_actor_id uuid,
+  p_draw_number integer default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_role text;
+  v_agent_id uuid;
+  v_draw_id uuid;
+  v_result jsonb;
+begin
+  select role, agent_id into v_role, v_agent_id
+  from public.user_roles where user_id = p_actor_id;
+
+  if v_role is null or v_role <> 'agent' or v_agent_id is null then
+    raise exception using message = 'agent_access_required';
+  end if;
+
+  if p_draw_number is not null then
+    select id into v_draw_id from public.draws where draw_number = p_draw_number;
+    if v_draw_id is null then
+      raise exception using message = 'draw_not_found';
+    end if;
+  end if;
+
+  select coalesce(jsonb_agg(row_data order by created_at desc), '[]'::jsonb)
+  into v_result
+  from (
+    select o.created_at,
+      jsonb_build_object(
+        'order_code', o.order_code,
+        'order_number', o.order_number,
+        'order_status', o.order_status,
+        'payment_status', o.payment_status,
+        'quantity', o.quantity,
+        'amount_paise', o.amount_paise,
+        'draw_number', d.draw_number,
+        'draw_title', d.title,
+        'created_at', o.created_at
+      ) as row_data
+    from public.orders o
+    join public.draws d on d.id = o.draw_id
+    where o.agent_id = v_agent_id
+      and (v_draw_id is null or o.draw_id = v_draw_id)
+    order by o.created_at desc
+    limit 200
+  ) agent_rows;
+
+  return v_result;
+end;
+$$;
+
+revoke all on function public.cp_agent_order_list_v1(uuid, integer) from public, anon, authenticated;
+grant execute on function public.cp_agent_order_list_v1(uuid, integer) to service_role;
