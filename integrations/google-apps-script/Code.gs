@@ -86,6 +86,7 @@ function doPost(e) {
             "\nPayment was manually verified by the owner against the UPI/bank statement."
           : "Order: " + payload.order_code + "\nReserved coupons: " + (payload.held_coupon_codes || []).join(", ") +
             "\nAmount: " + amount + "\nPay to: " + (payload.upi_id || "") +
+            "\nUPI payment link: " + (payload.payment_uri || "") +
             "\nStatus: pending. The order is not confirmed until the owner verifies the payment.";
         MailApp.sendEmail({ to: recipients.join(","), bcc, subject, body });
         emailStatus = "SENT";
