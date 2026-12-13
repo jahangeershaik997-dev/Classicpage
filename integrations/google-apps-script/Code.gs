@@ -8,7 +8,7 @@ const HEADERS = [
   "buyer_name", "buyer_mobile", "buyer_email", "agent_code", "quantity", "amount_inr",
   "upi_id", "payment_reference", "coupon_codes", "held_coupon_codes",
   "purchase_latitude", "purchase_longitude", "purchase_accuracy_m", "location_captured_at",
-  "payment_uri", "order_created_at", "payment_verified_at"
+  "payment_uri", "order_created_at", "payment_verified_at", "last_email_event", "last_email_status"
 ];
 
 function doPost(e) {
@@ -32,6 +32,8 @@ function doPost(e) {
 
     const rowNumber = findOrderRow(sheet, payload.order_id);
     const priorStatus = rowNumber ? String(sheet.getRange(rowNumber, 4).getValue()) : "";
+    const priorEmailEvent = rowNumber ? String(sheet.getRange(rowNumber, 24).getValue()) : "";
+    const priorEmailStatus = rowNumber ? String(sheet.getRange(rowNumber, 25).getValue()) : "";
     if (priorStatus === "CONFIRMED · OWNER VERIFIED" && payload.event === "order_pending") {
       return output({ ok: true, email_status: "not-sent", updated: true });
     }
@@ -59,14 +61,16 @@ function doPost(e) {
       safeCell(payload.location_captured_at),
       safeCell(payload.payment_uri),
       safeCell(payload.created_at),
-      confirmed ? safeCell(payload.verified_at) : ""
+      confirmed ? safeCell(payload.verified_at) : "",
+      payload.event,
+      "PENDING"
     ];
 
     if (rowNumber) sheet.getRange(rowNumber, 1, 1, HEADERS.length).setValues([row]);
     else sheet.appendRow(row);
 
     let emailStatus = "not-sent";
-    const shouldEmail = confirmed ? priorStatus !== "CONFIRMED · OWNER VERIFIED" : !rowNumber;
+    const shouldEmail = priorEmailEvent !== payload.event || priorEmailStatus !== "SENT";
     if (shouldEmail) {
       try {
         const recipients = [ownerEmail];
@@ -84,12 +88,18 @@ function doPost(e) {
             "\nAmount: " + amount + "\nPay to: " + (payload.upi_id || "") +
             "\nStatus: pending. The order is not confirmed until the owner verifies the payment.";
         MailApp.sendEmail({ to: recipients.join(","), bcc, subject, body });
-        emailStatus = "sent";
+        emailStatus = "SENT";
       } catch (mailError) {
-        emailStatus = "quota-or-mail-error";
+        emailStatus = "FAILED";
       }
     }
-    return output({ ok: true, email_status: emailStatus, updated: !!rowNumber });
+    if (rowNumber) {
+      sheet.getRange(rowNumber, 24, 1, 2).setValues([[payload.event, emailStatus]]);
+    } else {
+      const newRow = sheet.getLastRow();
+      sheet.getRange(newRow, 24, 1, 2).setValues([[payload.event, emailStatus]]);
+    }
+    return output({ ok: true, email_status: emailStatus.toLowerCase(), updated: !!rowNumber });
   } catch (error) {
     return output({ ok: false, error: "webhook-processing-failed" }, 500);
   } finally {
