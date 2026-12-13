@@ -82,6 +82,13 @@ async function authenticatedActor(request, env) {
   if (!roleResponse.ok) return null;
   const roles = await roleResponse.json();
   if (!Array.isArray(roles) || !roles.length) return null;
+  if(roles[0].role==="agent"){
+    const res=await serviceJson(env,"/rest/v1/agents?select=agent_code&active=eq.true&id=eq."+roles[0].agent_id+"&auth_user_id=eq."+user.id);
+    if(!res.ok)return null;
+    const [agent]=await res.json();
+    if(!agent)return null;
+    roles[0].agent_code=agent.agent_code;
+  }
   return { user, ...roles[0] };
 }
 
@@ -177,7 +184,8 @@ async function syncOrderToSheet(env, orderId, couponCodes, verifiedReference, ev
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const origin = request.headers.get("Origin") || "";
+    const origin = request.headers.get("Origin") || (request.method==="GET"?url.origin:"");
+    if(url.pathname==="/api/config") return jsonResponse({url:env.SUPABASE_URL,key:env.SUPABASE_PUBLISHABLE_KEY,siteKey:env.TURNSTILE_SITE_KEY,open:!!(env.ORDER_API_ENABLED==="true"&&env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY&&env.SUPABASE_SECRET_KEY)},200);
 
     if (url.pathname === "/api/health") {
       if (request.method !== "GET") {
@@ -218,7 +226,7 @@ export default {
             user_id: actor.user.id,
             email: actor.user.email || null,
             role: actor.role,
-            agent_id: actor.agent_id || null
+            agent_code:actor.agent_code, agent_id: actor.agent_id || null
           }, 200, origin);
         }
         if (!["owner", "agent"].includes(actor.role)) {
@@ -304,7 +312,7 @@ export default {
           return jsonResponse({ error: "invalid-agent-details" }, 400, origin);
         }
         const code = randomAgentCode();
-        const invite = await serviceJson(env, "/auth/v1/admin/generate_link", {
+        const invite = await serviceJson(env, "/auth/v1/admin/generate_link?redirect_to=https%3A%2F%2Fclassicpage.in%2Fdashboard", {
           method: "POST",
           body: JSON.stringify({
             type: "invite",
@@ -314,7 +322,7 @@ export default {
         });
         if (!invite.ok) return jsonResponse({ error: "agent-invite-failed" }, 502, origin);
         const inviteData = await invite.json();
-        const authUserId = inviteData?.user?.id;
+        const authUserId = inviteData?.user?.id ?? inviteData?.id;
         if (typeof authUserId !== "string") return jsonResponse({ error: "agent-invite-failed" }, 502, origin);
 
         const created = await serviceJson(env, "/rest/v1/rpc/cp_create_agent_v1", {
@@ -327,7 +335,6 @@ export default {
           })
         });
         if (!created.ok) {
-          await serviceJson(env, "/auth/v1/admin/users/" + encodeURIComponent(authUserId), { method: "DELETE" });
           return jsonResponse({ error: "agent-record-creation-failed" }, 502, origin);
         }
         const agent = await created.json();
@@ -344,6 +351,7 @@ export default {
 
     const verifyMatch = url.pathname.match(/^\/api\/owner\/orders\/([0-9a-f-]{36})\/verify-payment$/i);
     if (verifyMatch) {
+      if(env.MANUAL_REVIEW_ENABLED!=="true")return jsonResponse({error:"review-disabled"},503);
       if (request.method !== "POST") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
       if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
       try {
