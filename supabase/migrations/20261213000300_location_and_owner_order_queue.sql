@@ -5,7 +5,7 @@ alter table public.orders
   add column if not exists purchase_accuracy_m double precision,
   add column if not exists location_captured_at timestamptz;
 
-do $
+do $constraints$
 begin
   if not exists (select 1 from pg_constraint where conname = 'orders_purchase_latitude_range' and conrelid = 'public.orders'::regclass) then
     alter table public.orders add constraint orders_purchase_latitude_range
@@ -24,7 +24,7 @@ begin
       check ((purchase_latitude is null and purchase_longitude is null) or
              (purchase_latitude is not null and purchase_longitude is not null));
   end if;
-end $;
+end $constraints$;
 
 create index if not exists orders_status_created_idx
   on public.orders(order_status, created_at desc);
