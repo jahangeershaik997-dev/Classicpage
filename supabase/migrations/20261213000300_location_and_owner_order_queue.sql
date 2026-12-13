@@ -85,11 +85,11 @@ begin
         'buyer_email', c.email,
         'agent_code', a.agent_code,
         'coupon_codes', coalesce((
-          select jsonb_agg(cp.coupon_letter::text || lpad(cp.coupon_number::text, 3, '0') order by cp.coupon_letter, cp.coupon_number)
+          select jsonb_agg(cp.coupon_letter::text || lpad(cp.coupon_number::text, greatest(3,length(cp.coupon_number::text)), '0') order by cp.coupon_letter, cp.coupon_number)
           from public.coupons cp where cp.order_id = o.id
         ), '[]'::jsonb),
         'held_coupon_codes', coalesce((
-          select jsonb_agg(h.series_letter::text || lpad(h.coupon_number::text, 3, '0') order by h.series_letter, h.coupon_number)
+          select jsonb_agg(h.series_letter::text || lpad(h.coupon_number::text, greatest(3,length(h.coupon_number::text)), '0') order by h.series_letter, h.coupon_number)
           from public.order_coupon_holds h where h.order_id = o.id
         ), '[]'::jsonb),
         'purchase_location', case when o.purchase_latitude is null then null else jsonb_build_object(
@@ -115,3 +115,15 @@ $$;
 
 revoke all on function public.cp_owner_order_queue_v1(uuid, integer, text) from public, anon, authenticated;
 grant execute on function public.cp_owner_order_queue_v1(uuid, integer, text) to service_role;
+
+-- Use the Worker for private order reads, never expose GPS through client grants.
+revoke select on public.orders from anon, authenticated;
+grant select(id,order_code,customer_id,agent_id,draw_id,quantity,amount_paise,created_at,order_status,payment_status) on public.orders to authenticated;
+
+-- Keep four-digit coupons intact in both confirmation responses.
+do $fix$
+declare src text;
+begin
+ src := pg_get_functiondef('public.finalize_verified_order_v1(uuid,text,integer)'::regprocedure);
+ execute replace(src,'lpad(c.coupon_number::text, 3,','lpad(c.coupon_number::text, greatest(3,length(c.coupon_number::text)),');
+end $fix$;
