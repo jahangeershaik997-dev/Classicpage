@@ -1,6 +1,12 @@
 import { connect } from "cloudflare:sockets";
 
-async function testTitan(env) {
+function validMailbox(value) {
+  return typeof value === "string" && value.length <= 160 &&
+    /^[a-z0-9_+.%'-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i.test(value) && !value.includes("..");
+}
+
+async function sendTitan(env, to = "sheshu@classicpage.in", subject = "CRM email test", body = "Your staff portal submitted this test through Titan.") {
+  if (!validMailbox(to) || /[\r\n]/.test(subject)) return "invalid-address";
   const address = "sheshu@classicpage.in";
   if (env.SMTP_USERNAME !== address || !env.SMTP_PASSWORD) return "check-smtp-settings";
   let socket, timer, stage = "connect";
@@ -39,12 +45,14 @@ async function testTitan(env) {
       await step("username", base64(address), 334);
       await step("password", base64(env.SMTP_PASSWORD), 235);
       await step("sender", "MAIL FROM:<"+address+">", 250);
-      await step("recipient", "RCPT TO:<"+address+">", 250);
+      await step("recipient", "RCPT TO:<"+to+">", 250);
       await step("data", "DATA", 354);
       await step("submission", [
-        "From: Classic Page <"+address+">", "To: "+address,
+        "From: Classic Page <"+address+">", "To: "+to,
         "Date: "+new Date().toUTCString(), "Message-ID: <"+crypto.randomUUID()+"@classicpage.in>",
-        "Subject: Classic Page - CRM email test", "", "Your staff portal submitted this test through Titan.", "."
+        "Subject: Classic Page - "+subject, "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
+        ...base64(body).match(/.{1,76}/g), "."
       ].join("\r\n"), 250);
       return "accepted";
     }
@@ -199,10 +207,7 @@ async function syncOrderToSheet(env, orderId, couponCodes, verifiedReference, ev
     const [draw] = await drawResponse.json();
     const [agent] = await agentResponse.json();
 
-    const response = await fetch(env.SHEETS_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const payload = {
         secret: env.SHEETS_WEBHOOK_SECRET,
         event,
         order_status: event === "payment_verified" ? "confirmed" : "awaiting_payment",
@@ -212,9 +217,9 @@ async function syncOrderToSheet(env, orderId, couponCodes, verifiedReference, ev
         order_number: order.order_number,
         draw_number: draw?.draw_number ?? "",
         draw_title: draw?.title ?? "",
-        buyer_name: customer?.full_name ?? "",
-        buyer_mobile: customer?.mobile ?? "",
-        buyer_email: customer?.email ?? "",
+        buyer_name: extra.fullName ?? customer?.full_name ?? "",
+        buyer_mobile: extra.mobile ?? customer?.mobile ?? "",
+        buyer_email: extra.email ?? customer?.email ?? "",
         agent_code: agent?.agent_code ?? "",
         quantity: order.quantity,
         amount_paise: order.amount_paise,
@@ -228,22 +233,52 @@ async function syncOrderToSheet(env, orderId, couponCodes, verifiedReference, ev
         location_longitude: order.purchase_longitude ?? "",
         location_accuracy_m: order.purchase_accuracy_m ?? "",
         location_captured_at: order.location_captured_at ?? ""
-      })
-    });
-    if (!response.ok) return "failed";
-    try {
-      const result = await response.json();
-      return result && result.ok ? (result.email_status === "sent" ? "sheet-and-email-sent" : "sheet-synced-email-not-sent") : "failed";
-    } catch {
-      return "sheet-synced-email-status-unknown";
-    }
+    };
+    const post = async data => {
+      const response = await fetch(env.SHEETS_WEBHOOK_URL, {
+        method: "POST", headers: {"Content-Type":"application/json"}, body:JSON.stringify(data)
+      });
+      if (!response.ok) throw Error();
+      return response.json();
+    };
+    const result = await post(payload);
+    if (!result?.ok) return "failed";
+    if (!result.titan) return result.duplicate ? "already-synced" : "legacy-sheet-webhook";
+    const notify = async () => {
+      const owner = "sheshu@classicpage.in";
+      const verified = event === "payment_verified";
+      const subject = verified ? "Payment verified" : "Registration received - payment pending";
+      const tickets = verified ? couponCodes : heldCouponCodes;
+      const body = [
+        "Classic Page", subject, "",
+        "Draw: " + payload.draw_number,
+        "Order reference: " + order.order_code,
+        (verified ? "Confirmed tickets: " : "Reserved numbers: ") + (tickets.join(", ") || "See order details"),
+        "Quantity: " + order.quantity,
+        "Amount: INR " + (order.amount_paise / 100).toFixed(2),
+        verified ? "The owner has verified your payment." :
+          "This is a temporary reservation. Payment has not been verified. If already paid, please do not pay again.",
+        verified ? "" : "Reservation expires: " + new Date(extra.expires).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}) + " IST",
+        "", "Questions? Reply to this email."
+      ].join("\r\n");
+      const recipient = String(result.recipient || "").trim().toLowerCase();
+      const [seller, buyer] = await Promise.all([
+        sendTitan(env, owner, subject, body),
+        recipient === owner ? "same inbox" : validMailbox(recipient) ? sendTitan(env, recipient, subject, body) : "missing address"
+      ]);
+      const update = await post({secret:payload.secret, event, order_id:order.id, order_code:order.order_code,
+        mail_result:"Owner: "+seller+" | Buyer: "+buyer});
+      if (!update?.ok) throw Error();
+    };
+    extra.ctx.waitUntil(notify().catch(() => console.error("Titan notification status unavailable")));
+    return "sheet-synced-email-queued";
   } catch {
     return "failed";
   }
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || (request.method==="GET"?url.origin:"");
     if(url.pathname==="/api/config") return jsonResponse({url:env.SUPABASE_URL,key:env.SUPABASE_PUBLISHABLE_KEY,siteKey:env.TURNSTILE_SITE_KEY,open:!!(env.ORDER_API_ENABLED==="true"&&env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY&&env.SUPABASE_SECRET_KEY)},200);
@@ -339,7 +374,7 @@ export default {
         const actor = await authenticatedActor(request, env);
         if (!actor) return jsonResponse({ error: "authentication-required" }, 401, origin);
         if (actor.role !== "owner") return jsonResponse({ error: "owner-access-required" }, 403, origin);
-        const status = await testTitan(env);
+        const status = await sendTitan(env);
         return status === "accepted" ? jsonResponse({status}, 200, origin)
           : jsonResponse({error: status}, 502, origin);
       } catch {
@@ -452,7 +487,7 @@ export default {
         });
         if (!finalized.ok) return jsonResponse({ error: "payment-verification-failed" }, 409, origin);
         const result = await finalized.json();
-        const sheetSync = await syncOrderToSheet(env, orderId, result.coupon_codes || [], reference, "payment_verified");
+        const sheetSync = await syncOrderToSheet(env, orderId, result.coupon_codes || [], reference, "payment_verified", {ctx});
         return jsonResponse({
           ...result,
           verification_method: "owner_manual_statement_review",
@@ -538,7 +573,7 @@ export default {
       if (
         fullName.length < 2 || fullName.length > 80 ||
         !/^[6-9][0-9]{9}$/.test(mobile) ||
-        (email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) ||
+        !validMailbox(email) ||
         !Number.isInteger(drawNumber) || drawNumber < 1 || drawNumber > 999 ||
         couponCodes.length < 1 || couponCodes.length > 10000 ||
         couponCodes.some(code => !/^[A-Z][0-9]{1,4}$/.test(code)) ||
@@ -628,8 +663,8 @@ export default {
         paymentUri.searchParams.set("tr", result.order_code);
         paymentUri.searchParams.set("tn", "Classic Page " + result.order_code);
 
-        const sheetSync = result.order_id
-          ? await syncOrderToSheet(env, result.order_id, [], "", "order_pending", { paymentUri: paymentUri.toString() })
+        const sheetSync = result.order_id && result.order_status === "awaiting_payment" && Date.parse(result.reservation_expires_at) > Date.now()
+          ? await syncOrderToSheet(env, result.order_id, [], "", "order_pending", { ctx, email, fullName, mobile, expires:result.reservation_expires_at, paymentUri: paymentUri.toString() })
           : "not-configured";
 
         return jsonResponse({
