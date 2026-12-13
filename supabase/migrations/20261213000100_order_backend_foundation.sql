@@ -24,7 +24,8 @@ alter table public.orders
   add column if not exists subtotal_paise integer not null default 0,
   add column if not exists discount_paise integer not null default 0,
   add column if not exists reservation_expires_at timestamptz,
-  add column if not exists idempotency_key uuid;
+  add column if not exists idempotency_key uuid,
+  add column if not exists payment_provider_reference text;
 
 select setval(
   'public.cp_order_number_seq',
@@ -65,6 +66,9 @@ create unique index if not exists orders_idempotency_key_unique
   on public.orders(idempotency_key) where idempotency_key is not null;
 create index if not exists orders_draw_status_created_idx
   on public.orders(draw_id, order_status, created_at desc);
+create unique index if not exists orders_provider_reference_unique
+  on public.orders(payment_provider_reference)
+  where payment_provider_reference is not null;
 
 alter table public.coupons
   drop constraint if exists coupons_coupon_letter_check,
@@ -112,8 +116,93 @@ alter table public.draw_price_tiers enable row level security;
 alter table public.order_coupon_holds enable row level security;
 alter table public.user_roles enable row level security;
 
--- No anonymous/authenticated policies are granted for private business tables.
+-- No anonymous/authenticated write policies are granted for private business tables.
 -- Service-role access is reserved for server-side Worker operations.
+
+-- Helper functions expose only the signed-in user's own role linkage.
+create or replace function public.cp_current_role()
+returns text
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $
+  select role from public.user_roles where user_id = auth.uid() limit 1
+$;
+
+create or replace function public.cp_current_agent_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $
+  select agent_id from public.user_roles
+  where user_id = auth.uid() and role = 'agent'
+  limit 1
+$;
+
+create or replace function public.cp_current_customer_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $
+  select customer_id from public.user_roles
+  where user_id = auth.uid() and role = 'customer'
+  limit 1
+$;
+
+revoke all on function public.cp_current_role() from public, anon;
+revoke all on function public.cp_current_agent_id() from public, anon;
+revoke all on function public.cp_current_customer_id() from public, anon;
+grant execute on function public.cp_current_role() to authenticated, service_role;
+grant execute on function public.cp_current_agent_id() to authenticated, service_role;
+grant execute on function public.cp_current_customer_id() to authenticated, service_role;
+
+create policy "user_roles_read_self_or_owner"
+  on public.user_roles for select to authenticated
+  using (user_id = auth.uid() or public.cp_current_role() = 'owner');
+
+create policy "agents_read_self_or_owner"
+  on public.agents for select to authenticated
+  using (auth_user_id = auth.uid() or public.cp_current_role() = 'owner');
+
+create policy "customers_read_self_or_owner"
+  on public.customers for select to authenticated
+  using (auth_user_id = auth.uid() or public.cp_current_role() = 'owner');
+
+create policy "orders_read_scoped"
+  on public.orders for select to authenticated
+  using (
+    public.cp_current_role() = 'owner'
+    or (public.cp_current_role() = 'agent' and agent_id = public.cp_current_agent_id())
+    or (public.cp_current_role() = 'customer' and customer_id = public.cp_current_customer_id())
+  );
+
+create policy "coupons_read_scoped"
+  on public.coupons for select to authenticated
+  using (
+    public.cp_current_role() = 'owner'
+    or exists (
+      select 1 from public.orders o
+      where o.id = coupons.order_id
+        and (
+          (public.cp_current_role() = 'agent' and o.agent_id = public.cp_current_agent_id())
+          or (public.cp_current_role() = 'customer' and o.customer_id = public.cp_current_customer_id())
+        )
+    )
+  );
+
+create policy "draw_price_tiers_read_open_draws"
+  on public.draw_price_tiers for select to anon, authenticated
+  using (
+    exists (
+      select 1 from public.draws d
+      where d.id = draw_price_tiers.draw_id and d.status = 'open'
+    )
+  );
 
 create or replace function public.reserve_order_v1(
   p_idempotency_key uuid,
@@ -330,7 +419,120 @@ begin
     'reservation_expires_at', v_order.reservation_expires_at
   );
 end;
-$$;
+$;
+
+
+-- Call only after an authenticated payment provider/bank verification.
+-- This RPC itself does not verify an external payment.
+create or replace function public.finalize_verified_order_v1(
+  p_order_id uuid,
+  p_provider_reference text,
+  p_verified_amount_paise integer
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $
+declare
+  v_order public.orders%rowtype;
+  v_hold_count integer;
+  v_coupon_codes jsonb;
+begin
+  if p_order_id is null
+    or p_provider_reference is null
+    or length(trim(p_provider_reference)) < 4
+    or length(trim(p_provider_reference)) > 160
+    or p_verified_amount_paise is null
+  then
+    raise exception using message = 'invalid_request';
+  end if;
+
+  select * into v_order
+  from public.orders
+  where id = p_order_id
+  for update;
+
+  if not found then
+    raise exception using message = 'order_not_found';
+  end if;
+
+  if v_order.order_status = 'confirmed' and v_order.payment_status = 'verified'
+     and v_order.payment_provider_reference = trim(p_provider_reference) then
+    select jsonb_agg(c.coupon_letter::text || lpad(c.coupon_number::text, 3, '0') order by c.coupon_letter, c.coupon_number)
+      into v_coupon_codes
+    from public.coupons c
+    where c.order_id = v_order.id;
+
+    return jsonb_build_object(
+      'order_code', v_order.order_code,
+      'order_status', v_order.order_status,
+      'payment_status', v_order.payment_status,
+      'coupon_codes', coalesce(v_coupon_codes, '[]'::jsonb)
+    );
+  end if;
+
+  if v_order.order_status <> 'awaiting_payment'
+     or v_order.reservation_expires_at is null
+     or v_order.reservation_expires_at <= clock_timestamp()
+  then
+    raise exception using message = 'late_or_expired_payment';
+  end if;
+
+  if p_verified_amount_paise <> v_order.amount_paise then
+    raise exception using message = 'payment_amount_mismatch';
+  end if;
+
+  if exists (
+    select 1 from public.orders
+    where payment_provider_reference = trim(p_provider_reference)
+      and id <> v_order.id
+  ) then
+    raise exception using message = 'payment_reference_already_used';
+  end if;
+
+  select count(*) into v_hold_count
+  from public.order_coupon_holds
+  where order_id = v_order.id
+    and expires_at > clock_timestamp();
+
+  if v_hold_count <> v_order.quantity then
+    raise exception using message = 'coupon_hold_missing';
+  end if;
+
+  insert into public.coupons(order_id, draw_id, coupon_number, coupon_letter)
+  select h.order_id, h.draw_id, h.coupon_number, h.series_letter
+  from public.order_coupon_holds h
+  where h.order_id = v_order.id
+    and h.expires_at > clock_timestamp();
+
+  update public.orders
+  set payment_status = 'verified',
+      order_status = 'confirmed',
+      payment_provider_reference = trim(p_provider_reference)
+  where id = v_order.id
+  returning * into v_order;
+
+  delete from public.order_coupon_holds where order_id = v_order.id;
+
+  select jsonb_agg(c.coupon_letter::text || lpad(c.coupon_number::text, 3, '0') order by c.coupon_letter, c.coupon_number)
+    into v_coupon_codes
+  from public.coupons c
+  where c.order_id = v_order.id;
+
+  return jsonb_build_object(
+    'order_code', v_order.order_code,
+    'order_status', v_order.order_status,
+    'payment_status', v_order.payment_status,
+    'coupon_codes', coalesce(v_coupon_codes, '[]'::jsonb)
+  );
+end;
+$;
+
+revoke all on function public.finalize_verified_order_v1(uuid, text, integer)
+  from public, anon, authenticated;
+grant execute on function public.finalize_verified_order_v1(uuid, text, integer)
+  to service_role;
 
 revoke all on function public.reserve_order_v1(uuid, integer, text, text, text, text[], text)
   from public, anon, authenticated;
