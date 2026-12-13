@@ -22,7 +22,7 @@ export default {
 
       try {
         const response = await fetch(
-          supabaseUrl.replace(/\\/$/, "") +
+          supabaseUrl.replace(/\/+$/, "") +
             "/rest/v1/draws?select=id&status=eq.open&limit=1",
           {
             headers: {
