@@ -245,8 +245,8 @@ function renderDashboard() {
     { label: 'Total Orders', val: String(s.orders ?? 0), sub: 'All recorded orders', icon: 'shopping-bag', view: 'orders' },
     { label: 'Confirmed Coupons', val: String(s.confirmed_coupons ?? 0), sub: 'Verified & issued', icon: 'ticket' },
     { label: 'Pending Payments', val: String(s.pending_orders ?? 0), sub: 'Awaiting verification', icon: 'clock', view: 'verify' },
-    { label: 'Active Agents', val: String(state.agents.length), sub: 'With recorded activity', icon: 'users', view: 'agents' },
-    { label: 'Confirmed Orders', val: String(state.orders.filter((o) => o.order_status === 'confirmed').length), sub: 'Verified orders', icon: 'check-circle-2' }
+    { label: 'Active Agents', val: String(state.agents.filter(a=>a.active).length), sub: 'Enabled accounts', icon: 'users', view: 'agents' },
+    { label: 'Confirmed Orders', val: String(s.confirmed_orders ?? 0), sub: 'Verified orders', icon: 'check-circle-2' }
   ] : [
     { label: 'My Revenue', val: formatINR(s.confirmed_sales_paise), sub: 'Confirmed sales', icon: 'indian-rupee' },
     { label: 'My Orders', val: String(s.orders ?? 0), sub: 'Referred orders', icon: 'shopping-bag', view: 'orders' },
@@ -370,7 +370,7 @@ function renderOrders() {
   el('ordersEmpty').hidden = true;
 
   tbody.innerHTML = list.map((o) => `
-    <tr class="clickable-row" data-oid="${esc(o.order_id)}">
+    <tr class="clickable-row" data-oid="${esc(o.order_id ?? o.order_code)}">
       <td><strong>${esc(o.order_code)}</strong></td>
       <td>${esc(formatDateTimeIST(o.created_at))}</td>
       <td>${esc(o.buyer_name || '—')}</td>
@@ -378,13 +378,13 @@ function renderOrders() {
       <td>${esc(o.draw_title || '—')}</td>
       <td>${esc(o.quantity ?? 0)}</td>
       <td>${esc(formatINR(o.amount_paise))}</td>
-      <td>${esc(o.agent_code || 'Direct')}</td>
+      <td>${esc(o.agent_code || state.session.agent_code || 'Direct')}</td>
       <td>${statusBadge(o.order_status)}</td>
     </tr>
   `).join('');
 
   mobileList.innerHTML = list.map((o) => `
-    <div class="record-card" data-oid="${esc(o.order_id)}">
+    <div class="record-card" data-oid="${esc(o.order_id ?? o.order_code)}">
       <div class="row">
         <strong>${esc(o.order_code)}</strong>
         ${statusBadge(o.order_status)}
@@ -418,8 +418,8 @@ el('exportCsvBtn')?.addEventListener('click', () => {
   const headers = ['Order Code', 'Date IST', 'Customer', 'Mobile', 'Draw', 'Quantity', 'Amount INR', 'Agent', 'Status'];
   const rows = state.orders.map((o) => [
     o.order_code, formatDateTimeIST(o.created_at), o.buyer_name, o.buyer_mobile,
-    o.draw_title, o.quantity, (o.amount_paise || 0) / 100, o.agent_code || 'Direct', o.order_status
-  ].map((v) => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','));
+    o.draw_title, o.quantity, (o.amount_paise || 0) / 100, o.agent_code || state.session.agent_code || 'Direct', o.order_status
+  ].map((v) => '"' + String(v ?? '').replace(/^([\s]*[=+@-])/, "'$1").replace(/"/g, '""') + '"').join(','));
   const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -428,7 +428,7 @@ el('exportCsvBtn')?.addEventListener('click', () => {
 });
 
 function openOrderDrawer(orderId) {
-  const o = state.orders.find((x) => String(x.order_id) === String(orderId));
+  const o = state.orders.find((x) => String(x.order_id ?? x.order_code) === String(orderId));
   if (!o) return;
   el('drawerTitle').textContent = `Order ${o.order_code}`;
   el('drawerBody').innerHTML = `
@@ -463,7 +463,7 @@ function renderCustomers() {
     }
     const c = map.get(key);
     c.orders += 1;
-    c.coupons += Number(o.quantity || 0);
+    if (o.order_status === 'confirmed') c.coupons += Number(o.quantity || 0);
     if (o.order_status === 'confirmed') c.spentPaise += Number(o.amount_paise || 0);
   }
   const customers = [...map.values()];
@@ -548,7 +548,7 @@ function renderVerifyQueue() {
           <p class="muted" style="margin:4px 0">Expected: ${esc(formatINR(o.amount_paise))} · UPI: ${esc(o.payment_upi_id || '—')} · Expires: ${esc(formatDateTimeIST(o.reservation_expires_at))}</p>
         </div>
       </div>
-      <form class="verify-form" data-order-id="${esc(o.order_id)}" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <form class="verify-form" data-order-id="${esc(o.order_id ?? o.order_code)}" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
         <input required placeholder="Bank reference" minlength="4" class="select-control" style="min-width:180px">
         <input required type="number" step="0.01" min="0.01" placeholder="Received ₹" class="select-control" style="width:140px">
         <label style="display:flex;align-items:center;gap:6px;font-size:13px">
