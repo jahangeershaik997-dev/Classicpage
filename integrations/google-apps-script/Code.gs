@@ -78,6 +78,7 @@ function doPost(e) {
       "TITAN QUEUED"
     ];
 
+    if (confirmed) recordTickets(spreadsheet,row);
     if (rowNumber) sheet.getRange(rowNumber, 1, 1, HEADERS.length).setValues([row]);
     else sheet.appendRow(row);
 
@@ -119,4 +120,42 @@ function safeCell(value) {
 function output(body, status) {
   return ContentService.createTextOutput(JSON.stringify(body))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+
+// A confirmed purchase is one Orders row and one Tickets row per receipt.
+// Rebuilds are safe to repeat and preserve existing rows.
+function recordTickets(book,row) {
+  if(row[3]!=="CONFIRMED · OWNER VERIFIED")return;
+  const codes=String(row[14]).split(",").filter(Boolean);
+  if(codes.length!==Number(row[10]) || new Set(codes).size!==codes.length ||
+      codes.some(c=>!/^([A-Z])([0-9]{3}|1000)$/.test(c))) throw Error("Invalid receipt list");
+  const sheet=book.getSheetByName("Tickets") || book.insertSheet("Tickets");
+  if(sheet.getLastRow()===0){
+    sheet.appendRow(["draw","ticket_number","receipt_number","order_code","customer","amount_inr","status","verified_at","order_id"]);
+    sheet.setFrozenRows(1);
+  }
+  const last=sheet.getLastRow(), seen=new Set();
+  if(last>1) for(const r of sheet.getRange(2,1,last-1,2).getValues()) seen.add(r[0]+":"+r[1]);
+  const total=Math.round(Number(row[11])*100);
+  const items=[];
+  codes.forEach((code,i)=>{
+    if(seen.has(row[4]+":"+code))return;
+    const unit=Math.floor(total/codes.length)+(i<total%codes.length?1:0);
+    items.push([row[4],code,code,safeCell(row[1]),safeCell(row[6]),unit/100,"SOLD",row[22],row[0]]);
+  });
+  if(!items.length)return;
+  if(last+items.length>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),last+items.length-sheet.getMaxRows());
+  sheet.getRange(last+1,1,items.length,9).setValues(items);
+  sheet.getRange(last+1,6,items.length,1).setNumberFormat('0.00');
+}
+function rebuildTicketReport(){
+  const lock=LockService.getScriptLock();
+  lock.waitLock(15000);
+  try{
+    const book=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty("CLASSICPAGE_SHEET_ID"));
+    const orders=book.getSheetByName("Orders");
+    if(orders&&orders.getLastRow()>1)orders.getRange(2,1,orders.getLastRow()-1,25).getValues().forEach(r=>recordTickets(book,r));
+    SpreadsheetApp.flush();
+  }finally{lock.releaseLock()}
 }
