@@ -25,7 +25,8 @@ alter table public.orders
   add column if not exists discount_paise integer not null default 0,
   add column if not exists reservation_expires_at timestamptz,
   add column if not exists idempotency_key uuid,
-  add column if not exists payment_provider_reference text;
+  add column if not exists payment_provider_reference text,
+  add column if not exists payment_upi_id text;
 
 select setval(
   'public.cp_order_number_seq',
@@ -85,6 +86,18 @@ create table if not exists public.draw_price_tiers (
   primary key (draw_id, quantity)
 );
 
+create table if not exists public.payment_route_settings (
+  route text primary key check (route in ('odd', 'even')),
+  upi_id text not null check (length(trim(upi_id)) between 4 and 120),
+  updated_at timestamptz not null default now()
+);
+
+insert into public.payment_route_settings(route, upi_id)
+values
+  ('odd', '60E1596B75@mairtel'),
+  ('even', '9951025098-2@ybl')
+on conflict (route) do nothing;
+
 create table if not exists public.order_coupon_holds (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.orders(id) on delete cascade,
@@ -113,6 +126,7 @@ create table if not exists public.user_roles (
 );
 
 alter table public.draw_price_tiers enable row level security;
+alter table public.payment_route_settings enable row level security;
 alter table public.order_coupon_holds enable row level security;
 alter table public.user_roles enable row level security;
 
@@ -235,6 +249,8 @@ declare
   v_existing_count integer;
   v_hold_until timestamptz;
   v_order_number bigint;
+  v_payment_route text;
+  v_payment_upi_id text;
 begin
   if p_idempotency_key is null then
     raise exception using message = 'invalid_request';
@@ -249,6 +265,7 @@ begin
       'order_code', v_order.order_code,
       'order_number', v_order.order_number,
       'payment_route', v_order.payment_route,
+      'payment_upi_id', v_order.payment_upi_id,
       'order_status', v_order.order_status,
       'payment_status', v_order.payment_status,
       'amount_paise', v_order.amount_paise,
@@ -377,18 +394,26 @@ begin
   v_hold_until := v_now + make_interval(mins => v_draw.hold_minutes);
 
   v_order_number := nextval('public.cp_order_number_seq');
+  v_payment_route := case when mod(v_order_number, 2) = 0 then 'even' else 'odd' end;
+
+  select upi_id into v_payment_upi_id
+  from public.payment_route_settings
+  where route = v_payment_route;
+
+  if v_payment_upi_id is null then
+    raise exception using message = 'payment_route_not_configured';
+  end if;
 
   insert into public.orders(
     order_number, customer_id, agent_id, draw_id, quantity,
     subtotal_paise, discount_paise, amount_paise,
-    payment_status, order_status, payment_route,
+    payment_status, order_status, payment_route, payment_upi_id,
     idempotency_key, reservation_expires_at
   )
   values (
     v_order_number, v_customer_id, v_agent_id, v_draw.id, v_quantity,
     v_subtotal, v_discount, v_total,
-    'pending', 'awaiting_payment',
-    case when mod(v_order_number, 2) = 0 then 'even' else 'odd' end,
+    'pending', 'awaiting_payment', v_payment_route, v_payment_upi_id,
     p_idempotency_key, v_hold_until
   )
   returning * into v_order;
@@ -409,6 +434,7 @@ begin
     'order_code', v_order.order_code,
     'order_number', v_order.order_number,
     'payment_route', v_order.payment_route,
+    'payment_upi_id', v_order.payment_upi_id,
     'order_status', v_order.order_status,
     'payment_status', v_order.payment_status,
     'coupon_codes', to_jsonb(v_codes),
