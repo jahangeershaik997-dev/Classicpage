@@ -240,6 +240,29 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/agent/orders") {
+      if (request.method !== "GET") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
+      if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
+      try {
+        const actor = await authenticatedActor(request, env);
+        if (!actor) return jsonResponse({ error: "authentication-required" }, 401, origin);
+        if (actor.role !== "agent") return jsonResponse({ error: "agent-access-required" }, 403, origin);
+        const drawText = url.searchParams.get("drawNumber");
+        const drawNumber = drawText === null || drawText === "" ? null : Number(drawText);
+        if (drawNumber !== null && (!Number.isInteger(drawNumber) || drawNumber < 1 || drawNumber > 999)) {
+          return jsonResponse({ error: "invalid-draw-number" }, 400, origin);
+        }
+        const response = await serviceJson(env, "/rest/v1/rpc/cp_agent_order_list_v1", {
+          method: "POST",
+          body: JSON.stringify({ p_actor_id: actor.user.id, p_draw_number: drawNumber })
+        });
+        if (!response.ok) return jsonResponse({ error: "agent-orders-unavailable" }, 502, origin);
+        return jsonResponse({ orders: await response.json() }, 200, origin);
+      } catch {
+        return jsonResponse({ error: "agent-orders-unavailable" }, 502, origin);
+      }
+    }
+
     if (url.pathname === "/api/owner/orders") {
       if (request.method !== "GET") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
       if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
