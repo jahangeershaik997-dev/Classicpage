@@ -3,325 +3,289 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Classic Page · Staff</title>
+  <title>Classic Page · Enterprise CRM</title>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;600&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #07080a;
-      --panel: #111318;
-      --panel-2: #171a21;
-      --line: rgba(232, 197, 117, 0.2);
-      --gold: #e8c575;
-      --gold-bright: #f5dca0;
-      --gold-dim: #9e8042;
-      --muted: #a6a8b1;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: radial-gradient(circle at 50% 0%, #17140d 0%, var(--bg) 55%);
-      color: #f5f3ec;
-      font: 15px/1.6 Poppins, 'Noto Sans Telugu', sans-serif;
-      -webkit-font-smoothing: antialiased;
-    }
-    .notice {
-      background: linear-gradient(90deg, #18140c, #261f12, #18140c);
-      border-bottom: 1px solid var(--line);
-      color: var(--gold-bright);
-      text-align: center;
-      padding: 10px 16px;
-      font-size: 13px;
-      font-weight: 500;
-    }
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 16px 5%;
-      background: rgba(7, 8, 10, 0.88);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--line);
-      position: sticky;
-      top: 0;
-      z-index: 20;
-    }
-    .brand strong {
-      font-family: Georgia, serif;
-      font-size: 18px;
-      letter-spacing: 3px;
-      color: var(--gold-bright);
-      display: block;
-    }
-    .brand small {
-      color: var(--muted);
-      font-size: 12px;
-    }
-    .role-switch {
-      display: inline-flex;
-      background: var(--panel);
-      padding: 4px;
-      border-radius: 999px;
-      border: 1px solid var(--line);
-      gap: 4px;
-    }
-    .role-switch button {
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      padding: 8px 16px;
-      border-radius: 999px;
-      font: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all .2s ease;
-    }
-    .role-switch button[aria-pressed="true"] {
-      background: linear-gradient(135deg, #e8c575, #c59b45);
-      color: #120f08;
-    }
-    main {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 28px 20px 64px;
-    }
-    .security-banner {
-      background: rgba(232, 197, 117, 0.06);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 14px 18px;
-      font-size: 13px;
-      color: var(--gold-bright);
-      margin-bottom: 24px;
-    }
-    .row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      flex-wrap: wrap;
-    }
-    .eyebrow {
-      color: var(--gold);
-      letter-spacing: 2px;
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-    }
-    h1 {
-      font-family: Georgia, serif;
-      color: var(--gold-bright);
-      font-size: clamp(26px, 4vw, 36px);
-      margin: 6px 0 8px;
-    }
-    h2 {
-      font-size: 19px;
-      margin: 0 0 14px;
-      color: #fff;
-    }
-    .muted { color: var(--muted); font-size: 14px; margin: 0; }
-    .draws {
-      display: inline-flex;
-      background: var(--panel);
-      padding: 4px;
-      border-radius: 12px;
-      border: 1px solid var(--line);
-      gap: 4px;
-    }
-    .draws button {
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      padding: 8px 16px;
-      border-radius: 8px;
-      font: inherit;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .draws button[aria-pressed="true"] {
-      background: linear-gradient(135deg, #e8c575, #c59b45);
-      color: #120f08;
-    }
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 14px;
-      margin: 22px 0;
-    }
-    .metrics.three {
-      grid-template-columns: repeat(3, 1fr);
-    }
-    .metric {
-      background: linear-gradient(160deg, #1a1813 0%, var(--panel) 100%);
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      padding: 20px;
-    }
-    .metric span {
-      display: block;
-      font-size: 12px;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-    .metric strong {
-      display: block;
-      font-size: 28px;
-      color: var(--gold);
-      margin-top: 8px;
-    }
-    .panel {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 18px;
-      padding: 24px;
-      margin-top: 20px;
-    }
-    .table-wrap { overflow-x: auto; }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 14px;
-      white-space: nowrap;
-    }
-    th, td {
-      text-align: left;
-      padding: 14px 12px;
-      border-bottom: 1px solid var(--line);
-    }
-    th { color: var(--muted); font-weight: 500; }
-    .empty {
-      text-align: center;
-      color: var(--muted);
-      padding: 36px 12px;
-      font-size: 14px;
-    }
-    .referral-box {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-      margin-top: 12px;
-    }
-    .referral-box input {
-      flex: 1;
-      min-width: 220px;
-      background: #0c0d10;
-      border: 1px solid var(--line);
-      color: var(--muted);
-      border-radius: 10px;
-      padding: 11px 14px;
-      font: inherit;
-      font-size: 14px;
-    }
-    .btn-gold {
-      background: linear-gradient(135deg, #e8c575, #c59b45);
-      color: #120f08;
-      border: none;
-      border-radius: 10px;
-      padding: 11px 18px;
-      font: inherit;
-      font-size: 14px;
-      font-weight: 700;
-      cursor: not-allowed;
-      opacity: 0.5;
-    }
-    .hidden { display: none !important; }
-    footer {
-      text-align: center;
-      color: var(--muted);
-      font-size: 12px;
-      padding: 24px 16px;
-      border-top: 1px solid var(--line);
-    }
-    @media (max-width: 820px) {
-      .metrics, .metrics.three { grid-template-columns: repeat(2, 1fr); }
-    }
-    @media (max-width: 560px) {
-      header { flex-direction: column; align-items: flex-start; }
-      .role-switch { width: 100%; }
-      .role-switch button { flex: 1; }
-      .metrics, .metrics.three { grid-template-columns: 1fr; }
-      .panel { padding: 18px 14px; }
-    }
-  </style>
+  <link rel="stylesheet" href="/assets/crm.css">
+  <script src="https://unpkg.com/lucide@latest" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" defer></script>
 </head>
-<body><style>input,select,button{padding:12px;border:1px solid #ab9056;border-radius:9px;color:#ffe7ac;background:#161616;max-width:100%}form,article{display:flex;flex-wrap:wrap;gap:12px;padding:16px 0;border-bottom:1px solid #443b2c}article{display:block;overflow-wrap:anywhere}main{max-width:960px;margin:auto;padding:24px}button{cursor:pointer}[hidden]{display:none!important}</style>
-<main><a href="/" style="color:#dab670">CLASSIC PAGE</a><h1 id="heading">Staff sign in</h1>
-<form id="login" method="post"><input required type=email placeholder="Email" autocomplete=username><input required type=password placeholder=Password autocomplete=current-password minlength=8><button>Sign in</button></form>
-<p role=status id="msg"></p><div hidden id="desk"><button onclick="location.reload()">Sign out</button>
-<select id="filter"><option value="">All draws</option><option value="5">Draw 5</option><option value="6">Draw 6</option></select>
-<button id="refresh">Refresh</button><div id="stats" class="panel"></div>
-<form hidden id="invite"><input required placeholder="Agent name"><input type=email required placeholder="Agent email"><button>Create invite</button></form>
-<div id="people"></div><h2>Recent orders</h2><div id="orders"></div></div></main>
-<script type=module>
-const el=id=>document.getElementById(id), login=el('login'), invite=el('invite'), msg=el('msg')
-const fragment=new URLSearchParams(location.hash.slice(1))
-history.replaceState(null,'',location.pathname)
-let token=fragment.get('type')==='invite'?fragment.get('access_token'):null, session
-const cfg=await fetch('/api/config').then(r=>r.json())
-async function call(path,body,method){
- const auth=path.startsWith('/auth/')
- const r=await fetch((auth?cfg.url:'')+path,{method:method||(body?'POST':'GET'),headers:{'Content-Type':'application/json',...(auth?{apikey:cfg.key}:{}),...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)})
- const data=await r.json()
- if(!r.ok)throw Error(data.msg||data.error||'Request failed')
- return data
-}
-function row(parent,value){
- const node=document.createElement('article')
- node.textContent=value
- el(parent).append(node)
- return node
-}
-const money=n=>'₹'+(n/100).toFixed(2)
-async function refresh(){
- msg.textContent=''
- for(const id of ['people','stats','orders'])el(id).replaceChildren()
- const owner=session.role==='owner', q='?drawNumber='+el('filter').value
- const {summary:s,agents}=await call('/api/dashboard/summary'+q)
- row('stats',s.orders+' orders · '+s.pending_orders+' pending · '+s.confirmed_coupons+' confirmed coupons · '+money(s.confirmed_sales_paise)+' sales')
- for(const a of agents)row('people',a.display_name+' · '+a.agent_code+' · '+a.orders+' orders · '+money(a.confirmed_sales_paise))
- if(!owner)row('people','Referral link '+location.origin+'/?agent='+encodeURIComponent(session.agent_code))
- const {orders}=await call('/api/'+session.role+'/orders'+q+(owner?'&status=awaiting_payment':''))
- if(!orders.length)row('orders',owner?'No pending orders':'No orders yet')
- for(const o of orders){
- const card=row('orders',[o.order_code,o.draw_title,o.order_status,o.quantity+' coupons',money(o.amount_paise),o.buyer_name,o.buyer_mobile,o.payment_upi_id,o.reservation_expires_at].filter(Boolean).join(' · '))
- if(!owner||Date.parse(o.reservation_expires_at)<=Date.now())continue
- const form=document.createElement('form')
- form.innerHTML='<input required placeholder="Bank reference" minlength=4><input required type=number step=0.01 min=0.01 placeholder="Received ₹"><label><input type=checkbox required> Matched the credit in the receiving account</label><button>Confirm payment</button>'
- card.append(form)
- form.onsubmit=async e=>{
- e.preventDefault()
- form.querySelector('button').disabled=true
- try{const result=await call('/api/owner/orders/'+o.order_id+'/verify-payment',{paymentReference:form.elements[0].value,amountPaise:Math.round(Number(form.elements[1].value)*100),checkedBankStatement:form.elements[2].checked})
- await refresh();msg.textContent='Confirmed · '+result.sheet_sync
- }catch(err){msg.textContent=err.message;form.querySelector('button').disabled=false}
- }
- }
-}
-login.onsubmit=async e=>{
- e.preventDefault()
- try{
- const password=login.elements[1].value
- if(token && fragment.get("type")==="invite")await call('/auth/v1/user',{password},'PUT')
- else token=(await call('/auth/v1/token?grant_type=password',{email:login.elements[0].value.trim(),password})).access_token
- login.reset()
- session=await call('/api/session')
- if(!['owner','agent'].includes(session.role))throw Error('Staff access required')
- login.hidden=true;el('desk').hidden=false;invite.hidden=session.role!=='owner'
- el('heading').textContent=session.role==='owner'?'Owner dashboard':'My sales'
- await refresh()
- }catch(err){msg.textContent=err.message;if(!login.hidden){token=null;login.elements[0].disabled=false;el('heading').textContent='Staff sign in'}}
-}
-if(token && fragment.get('type')==='invite'){login.elements[0].disabled=true;login.elements[0].hidden=true;el('heading').textContent='Set your password'}
-el('refresh').onclick=el('filter').onchange=()=>refresh().catch(e=>msg.textContent=e.message)
-invite.onsubmit=async e=>{
- e.preventDefault()
- try{const data=await call('/api/owner/agents',{displayName:invite.elements[0].value,email:invite.elements[1].value})
- invite.reset();msg.style.overflowWrap='anywhere';msg.textContent='Share privately with the agent · '+data.invite_link
- }catch(err){msg.textContent=err.message}
-}
-</script></body></html>
+<body>
+  <!-- LOGIN SCREEN -->
+  <section id="loginScreen" class="login-shell">
+    <div class="login-hero">
+      <div class="login-brand">
+        <div class="login-logo" style="display:grid;place-items:center;background:#1a1710;color:#e8c575;font-family:Georgia,serif;font-weight:700;font-size:20px;">CP</div>
+        <div>
+          <strong>CLASSIC PAGE</strong>
+          <span>K Sheshu · Kukatpally, Hyderabad</span>
+        </div>
+      </div>
+      <div class="login-hero-copy">
+        <h2>Luxury Automotive Draws &amp; Staff CRM</h2>
+        <p>Enterprise operations portal for draw management, order reservations, agent performance, and manual payment verification.</p>
+      </div>
+      <div class="login-hero-footer">Protected by Supabase Authentication &amp; Row-Level Security</div>
+    </div>
+
+    <div class="login-panel">
+      <div class="login-card">
+        <h1 id="loginHeading">Welcome Back</h1>
+        <p id="loginSub" class="subtitle">Sign in to access the Classic Page staff portal.</p>
+
+        <form id="loginForm" method="post">
+          <div class="field" id="emailField">
+            <label for="loginEmail">Email Address</label>
+            <div class="input-wrap">
+              <i data-lucide="mail"></i>
+              <input id="loginEmail" type="email" required placeholder="staff@classicpage.in" autocomplete="username">
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="loginPassword">Password</label>
+            <div class="input-wrap">
+              <i data-lucide="lock"></i>
+              <input id="loginPassword" type="password" required minlength="8" placeholder="Enter your password" autocomplete="current-password">
+              <button type="button" id="togglePassword" class="toggle-pw" aria-label="Show or hide password">
+                <i data-lucide="eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <button id="signInBtn" type="submit" class="btn-primary">Sign In</button>
+          <div id="authError" class="auth-error" role="alert" hidden></div>
+        </form>
+
+        <a href="/" class="back-link"><i data-lucide="arrow-left" style="width:15px;height:15px"></i> Back to Classic Page website</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- CRM WORKSPACE -->
+  <div id="crmWorkspace" class="crm-shell" hidden>
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-head">
+        <div class="sidebar-brand">
+          <div style="width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#1a1710;border:1px solid #9e8042;color:#e8c575;font-family:Georgia,serif;font-weight:700;font-size:13px;flex-shrink:0;">CP</div>
+          <strong>CLASSIC PAGE</strong>
+        </div>
+        <button id="sidebarToggle" class="icon-btn" type="button" aria-label="Toggle sidebar">
+          <i data-lucide="panel-left-close"></i>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="CRM Navigation">
+        <button class="nav-item active" data-view="dashboard" type="button"><i data-lucide="layout-dashboard"></i><span class="nav-label">Dashboard</span></button>
+        <button class="nav-item" data-view="orders" type="button"><i data-lucide="shopping-bag"></i><span class="nav-label">Orders</span></button>
+        <button class="nav-item" data-view="customers" data-owner-only type="button"><i data-lucide="contact"></i><span class="nav-label">Customers</span></button>
+        <button class="nav-item" data-view="agents" data-owner-only type="button"><i data-lucide="users"></i><span class="nav-label">Agents</span></button>
+        <button class="nav-item" data-view="verify" data-owner-only type="button"><i data-lucide="shield-check"></i><span class="nav-label">Payment Verification</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button id="signOutBtn" class="nav-item" type="button"><i data-lucide="log-out"></i><span class="nav-label">Sign Out</span></button>
+      </div>
+    </aside>
+
+    <div class="crm-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobileMenuBtn" class="icon-btn mobile-menu-btn" type="button" aria-label="Open menu">
+            <i data-lucide="menu"></i>
+          </button>
+          <div class="search-box">
+            <i data-lucide="search"></i>
+            <input id="globalSearch" type="search" placeholder="Search order, customer, mobile...">
+          </div>
+          <select id="drawFilter" class="select-control" aria-label="Filter by draw">
+            <option value="">All Draws</option>
+            <option value="5">Draw 5 · ₹199</option>
+            <option value="6">Draw 6 · ₹499</option>
+          </select>
+          <button id="refreshBtn" class="btn-secondary" type="button"><i data-lucide="refresh-cw" style="width:15px;height:15px"></i> Refresh</button>
+        </div>
+
+        <div class="topbar-right">
+          <span id="istClock" class="ist-clock"></span>
+          <span id="userNameDisplay" style="font-size:13px;font-weight:500"></span>
+          <span id="roleBadge" class="role-badge">Staff</span>
+        </div>
+      </header>
+
+      <main class="workspace-body">
+        <!-- DASHBOARD -->
+        <section data-page="dashboard">
+          <div class="page-head">
+            <div>
+              <h1>Dashboard Overview</h1>
+              <p>Live metrics from authorized backend endpoints.</p>
+            </div>
+          </div>
+
+          <div id="agentReferralCard" class="card" style="margin-bottom:20px" hidden>
+            <div class="card-head"><h2>My Referral Link</h2></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <input id="agentRefInput" class="select-control" style="flex:1;min-width:220px" readonly>
+              <button id="copyAgentRefBtn" class="btn-secondary" type="button"><i data-lucide="copy" style="width:15px;height:15px"></i> Copy Link</button>
+            </div>
+          </div>
+
+          <div id="kpiGrid" class="kpi-grid"></div>
+
+          <div class="charts-grid">
+            <div class="card">
+              <div class="card-head"><h2>Payment Status Distribution</h2></div>
+              <div class="chart-wrap"><canvas id="statusChart"></canvas></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>Agent Performance (₹)</h2></div>
+              <div class="chart-wrap"><canvas id="agentChart"></canvas></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ORDERS -->
+        <section data-page="orders" hidden>
+          <div class="page-head">
+            <div>
+              <h1>Orders Management</h1>
+              <p>Click any order to inspect full record details.</p>
+            </div>
+            <div class="toolbar-group">
+              <select id="statusFilter" class="select-control" aria-label="Filter by status">
+                <option value="">All Statuses</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="awaiting_payment">Awaiting Payment</option>
+                <option value="expired">Expired</option>
+              </select>
+              <button id="clearFiltersBtn" class="btn-secondary" type="button">Clear Filters</button>
+              <button id="exportCsvBtn" class="btn-secondary" type="button"><i data-lucide="download" style="width:15px;height:15px"></i> Export CSV</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Order ID</th><th>Date (IST)</th><th>Customer</th><th>Mobile</th>
+                    <th>Draw</th><th>Qty</th><th>Amount</th><th>Agent</th><th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="ordersTableBody"></tbody>
+              </table>
+            </div>
+            <div id="ordersMobileList" class="mobile-cards"></div>
+            <div id="ordersEmpty" class="empty-state" hidden>No orders recorded yet.</div>
+          </div>
+        </section>
+
+        <!-- CUSTOMERS (OWNER ONLY) -->
+        <section data-page="customers" data-owner-only hidden>
+          <div class="page-head">
+            <div>
+              <h1>Customer Directory</h1>
+              <p>Derived from authorized owner order records.</p>
+            </div>
+          </div>
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Name</th><th>Mobile</th><th>Email</th><th>Orders</th><th>Coupons</th><th>Confirmed Spent</th></tr>
+                </thead>
+                <tbody id="customersTableBody"></tbody>
+              </table>
+            </div>
+            <div id="customersEmpty" class="empty-state" hidden>No customers recorded yet.</div>
+          </div>
+        </section>
+
+        <!-- AGENTS (OWNER ONLY) -->
+        <section data-page="agents" data-owner-only hidden>
+          <div class="page-head">
+            <div>
+              <h1>Agent Management</h1>
+              <p>Active agent directory and revenue contribution.</p>
+            </div>
+            <button id="openAgentModalBtn" class="btn-primary" style="width:auto;padding:0 18px" type="button">
+              <i data-lucide="user-plus" style="width:16px;height:16px"></i> Create Agent
+            </button>
+          </div>
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Agent Name</th><th>Agent ID</th><th>Total Orders</th><th>Confirmed Sales</th></tr>
+                </thead>
+                <tbody id="agentsTableBody"></tbody>
+              </table>
+            </div>
+            <div id="agentsEmpty" class="empty-state" hidden>No agents recorded yet.</div>
+          </div>
+        </section>
+
+        <!-- PAYMENT VERIFICATION (OWNER ONLY) -->
+        <section data-page="verify" data-owner-only hidden>
+          <div class="page-head">
+            <div>
+              <h1>Payment Verification Queue</h1>
+              <p>Manual bank statement verification required before confirming any order.</p>
+            </div>
+          </div>
+          <div id="verifyQueueList"></div>
+        </section>
+      </main>
+    </div>
+
+    <nav class="bottom-nav" aria-label="Mobile Navigation">
+      <button class="active" data-view="dashboard" type="button"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></button>
+      <button data-view="orders" type="button"><i data-lucide="shopping-bag"></i><span>Orders</span></button>
+      <button data-view="agents" data-owner-only type="button"><i data-lucide="users"></i><span>Agents</span></button>
+      <button data-view="verify" data-owner-only type="button"><i data-lucide="shield-check"></i><span>Verify</span></button>
+    </nav>
+  </div>
+
+  <!-- ORDER DETAILS DRAWER -->
+  <div id="recordDrawer" class="drawer-backdrop" hidden>
+    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+      <div class="row" style="display:flex;justify-content:space-between;align-items:center">
+        <h2 id="drawerTitle" style="margin:0;color:var(--gold-bright)">Order Details</h2>
+        <button id="closeDrawerBtn" class="icon-btn" type="button" aria-label="Close"><i data-lucide="x"></i></button>
+      </div>
+      <div id="drawerBody"></div>
+    </div>
+  </div>
+
+  <!-- CREATE AGENT MODAL -->
+  <div id="agentModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="agentModalTitle">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h2 id="agentModalTitle" style="margin:0;color:var(--gold-bright)">Create Agent Invitation</h2>
+        <button id="closeAgentModalBtn" class="icon-btn" type="button" aria-label="Close"><i data-lucide="x"></i></button>
+      </div>
+      <form id="createAgentForm">
+        <div class="field">
+          <label for="agentNameInput">Agent Name</label>
+          <div class="input-wrap"><input id="agentNameInput" required placeholder="Full name"></div>
+        </div>
+        <div class="field">
+          <label for="agentEmailInput">Agent Email</label>
+          <div class="input-wrap"><input id="agentEmailInput" type="email" required placeholder="agent@example.com"></div>
+        </div>
+        <button id="createAgentSubmit" type="submit" class="btn-primary">Create Invitation</button>
+      </form>
+      <div id="agentInviteResult" style="margin-top:16px" hidden>
+        <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px">Share privately with agent:</label>
+        <div style="display:flex;gap:8px">
+          <input id="agentInviteLink" class="select-control" style="flex:1" readonly>
+          <button id="copyInviteBtn" class="btn-secondary" type="button">Copy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+  <script type="module" src="/assets/crm.js"></script>
+</body>
+</html>
