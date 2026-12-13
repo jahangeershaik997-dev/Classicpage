@@ -38,6 +38,16 @@ function formatDateTimeIST(iso) {
   });
 }
 
+
+function getTicketNumbers(o) {
+  const arr = o.coupon_codes || o.ticket_numbers || (o.coupon_code ? [o.coupon_code] : null);
+  if (Array.isArray(arr) && arr.length) return arr.map((c) => String(c).trim()).filter(Boolean);
+  return o.order_code ? [String(o.order_code)] : ['—'];
+}
+function formatTicketDisplay(o) {
+  return getTicketNumbers(o).join(', ');
+}
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -353,7 +363,7 @@ function renderOrders() {
   let list = [...state.orders];
   if (state.searchQuery) {
     list = list.filter((o) =>
-      [o.order_code, o.buyer_name, o.buyer_mobile, o.agent_code, o.draw_title]
+      [formatTicketDisplay(o), o.order_code, o.buyer_name, o.buyer_mobile, o.agent_code, o.draw_title]
         .some((v) => String(v || '').toLowerCase().includes(state.searchQuery))
     );
   }
@@ -371,7 +381,7 @@ function renderOrders() {
 
   tbody.innerHTML = list.map((o) => `
     <tr class="clickable-row" data-oid="${esc(o.order_id ?? o.order_code)}">
-      <td><strong>${esc(o.order_code)}</strong></td>
+      <td><strong>${esc(formatTicketDisplay(o))}</strong></td>
       <td>${esc(formatDateTimeIST(o.created_at))}</td>
       <td>${esc(o.buyer_name || '—')}</td>
       <td>${esc(o.buyer_mobile || '—')}</td>
@@ -386,7 +396,7 @@ function renderOrders() {
   mobileList.innerHTML = list.map((o) => `
     <div class="record-card" data-oid="${esc(o.order_id ?? o.order_code)}">
       <div class="row">
-        <strong>${esc(o.order_code)}</strong>
+        <strong>${esc(formatTicketDisplay(o))}</strong>
         ${statusBadge(o.order_status)}
       </div>
       <p class="muted" style="margin:6px 0">${esc(o.buyer_name || '—')} · ${esc(o.buyer_mobile || '—')}</p>
@@ -415,9 +425,9 @@ el('clearFiltersBtn')?.addEventListener('click', () => {
 });
 el('exportCsvBtn')?.addEventListener('click', () => {
   if (!state.orders.length) return toast('No orders to export.');
-  const headers = ['Order Code', 'Date IST', 'Customer', 'Mobile', 'Draw', 'Quantity', 'Amount INR', 'Agent', 'Status'];
+  const headers = ['Ticket Numbers', 'Booking Ref', 'Date IST', 'Customer', 'Mobile', 'Draw', 'Quantity', 'Amount INR', 'Agent', 'Status'];
   const rows = state.orders.map((o) => [
-    o.order_code, formatDateTimeIST(o.created_at), o.buyer_name, o.buyer_mobile,
+    formatTicketDisplay(o), o.order_code, formatDateTimeIST(o.created_at), o.buyer_name, o.buyer_mobile,
     o.draw_title, o.quantity, (o.amount_paise || 0) / 100, o.agent_code || state.session.agent_code || 'Direct', o.order_status
   ].map((v) => '"' + String(v ?? '').replace(/^([\s]*[=+@-])/, "'$1").replace(/"/g, '""') + '"').join(','));
   const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -430,9 +440,15 @@ el('exportCsvBtn')?.addEventListener('click', () => {
 function openOrderDrawer(orderId) {
   const o = state.orders.find((x) => String(x.order_id ?? x.order_code) === String(orderId));
   if (!o) return;
-  el('drawerTitle').textContent = `Order ${o.order_code}`;
+  const ticketsText = formatTicketDisplay(o);
+  el('drawerTitle').textContent = `Ticket ${ticketsText}`;
   el('drawerBody').innerHTML = `
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+      <button id="copyTicketBtn" class="btn-secondary" type="button"><i data-lucide="copy" style="width:14px;height:14px"></i> Copy Ticket Number</button>
+    </div>
     <div class="detail-grid">
+      <div class="detail-item"><label>Ticket Number(s)</label><span><strong>${esc(ticketsText)}</strong></span></div>
+      <div class="detail-item"><label>Booking Ref</label><span>${esc(o.order_code)}</span></div>
       <div class="detail-item"><label>Status</label><span>${statusBadge(o.order_status)}</span></div>
       <div class="detail-item"><label>Amount</label><span>${esc(formatINR(o.amount_paise))}</span></div>
       <div class="detail-item"><label>Customer</label><span>${esc(o.buyer_name || '—')}</span></div>
@@ -444,6 +460,10 @@ function openOrderDrawer(orderId) {
     </div>
   `;
   el('recordDrawer').hidden = false;
+  if (window.lucide) window.lucide.createIcons();
+  el('copyTicketBtn')?.addEventListener('click', () => {
+    navigator.clipboard.writeText(ticketsText).then(() => toast('Ticket number copied.'));
+  });
 }
 el('closeDrawerBtn')?.addEventListener('click', () => { el('recordDrawer').hidden = true; });
 
@@ -544,7 +564,7 @@ function renderVerifyQueue() {
     <div class="card" style="margin-bottom:14px">
       <div class="row">
         <div>
-          <strong>${esc(o.order_code)}</strong> · ${esc(o.draw_title || '')}
+          <strong>${esc(formatTicketDisplay(o))}</strong> · ${esc(o.draw_title || '')}
           <p class="muted" style="margin:4px 0">Expected: ${esc(formatINR(o.amount_paise))} · UPI: ${esc(o.payment_upi_id || '—')} · Expires: ${esc(formatDateTimeIST(o.reservation_expires_at))}</p>
         </div>
       </div>

@@ -29,3 +29,9 @@ To support the remaining Enterprise CRM sections without client-side workarounds
 
 6. **Staff Profile & Settings (`GET /api/session` enrichment, `PATCH /api/profile`)**
    - Return `display_name` and `email` in `/api/session` so the topbar displays the logged-in user's name.
+
+7. **Unified Ticket Numbering (`GET /api/owner/orders`, `GET /api/agent/orders`, `POST /api/orders`)**
+   - Include `coupon_codes` (array of strings, e.g. `["A001"]` or `["A001", "A002", "A003"]`) on every order object returned by `/api/owner/orders` and `/api/agent/orders`, while preserving internal `order_id` (UUID), sequential `order_code`, and odd/even UPI routing.
+
+8. **Email Receipts (`POST /api/owner/orders/{orderId}/verify-payment`)**
+   - Trigger an approved transactional email receipt to `buyer_email` only after manual payment verification succeeds, listing the confirmed `coupon_codes`, draw title, and amount paid.
