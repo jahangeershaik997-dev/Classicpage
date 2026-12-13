@@ -8,6 +8,7 @@ binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
 [vars]
+SMTP_USERNAME = "sheshu@classicpage.in"
 SUPABASE_URL = "https://yhdlzgtlldkpjbnyqvjl.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_uiDs7X4Ba3OxcefAIUvE0A_dIdEbTyu"
 
