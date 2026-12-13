@@ -2,6 +2,8 @@ name = "classicpage"
 main = "worker.js"
 compatibility_date = "2026-12-13"
 
+keep_vars = true
+
 [assets]
 directory = "."
 binding = "ASSETS"
