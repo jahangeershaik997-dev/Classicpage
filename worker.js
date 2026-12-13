@@ -1,3 +1,64 @@
+import { connect } from "cloudflare:sockets";
+
+async function testTitan(env) {
+  const address = "sheshu@classicpage.in";
+  if (env.SMTP_USERNAME !== address || !env.SMTP_PASSWORD) return "check-smtp-settings";
+  let socket, timer, stage = "connect";
+  try {
+    socket = connect({hostname:"smtpout.secureserver.net", port:465}, {secureTransport:"on"});
+    socket.closed.catch(() => {});
+    const reader = socket.readable.getReader();
+    const writer = socket.writable.getWriter();
+    const enc = new TextEncoder(), dec = new TextDecoder();
+    const base64 = value => btoa(String.fromCharCode(...enc.encode(value)));
+    let buffer = "";
+    async function step(label, command, expected) {
+      stage = label;
+      if (command !== null) await writer.write(enc.encode(command + "\r\n"));
+      for (;;) {
+        while (!buffer.includes("\n")) {
+          const chunk = await reader.read();
+          if (chunk.done) throw Error();
+          buffer += dec.decode(chunk.value);
+          if (buffer.length > 16384) throw Error();
+        }
+        const end = buffer.indexOf("\n");
+        const line = buffer.slice(0,end).trimEnd();
+        buffer = buffer.slice(end+1);
+        if (line.slice(0,3) !== String(expected)) {
+          if (/^\d{3}/.test(line)) stage += "-" + line.slice(0,3);
+          throw Error();
+        }
+        if (line[3] !== "-") return;
+      }
+    }
+    async function send() {
+      await step("connect", null, 220);
+      await step("hello", "EHLO classicpage.in", 250);
+      await step("auth", "AUTH LOGIN", 334);
+      await step("username", base64(address), 334);
+      await step("password", base64(env.SMTP_PASSWORD), 235);
+      await step("sender", "MAIL FROM:<"+address+">", 250);
+      await step("recipient", "RCPT TO:<"+address+">", 250);
+      await step("data", "DATA", 354);
+      await step("submission", [
+        "From: Classic Page <"+address+">", "To: "+address,
+        "Date: "+new Date().toUTCString(), "Message-ID: <"+crypto.randomUUID()+"@classicpage.in>",
+        "Subject: Classic Page - CRM email test", "", "Your staff portal submitted this test through Titan.", "."
+      ].join("\r\n"), 250);
+      return "accepted";
+    }
+    return await Promise.race([send(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error()), 15000);
+    })]);
+  } catch {
+    return "smtp-" + stage;
+  } finally {
+    clearTimeout(timer);
+    socket?.close().catch(() => {});
+  }
+}
+
 const ALLOWED_ORIGINS = new Set([
   "https://classicpage.in",
   "https://www.classicpage.in"
@@ -268,6 +329,21 @@ export default {
         return jsonResponse({ orders: await response.json() }, 200, origin);
       } catch {
         return jsonResponse({ error: "agent-orders-unavailable" }, 502, origin);
+      }
+    }
+
+    if (url.pathname === "/api/owner/email-test") {
+      if (request.method !== "POST") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
+      if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);
+      try {
+        const actor = await authenticatedActor(request, env);
+        if (!actor) return jsonResponse({ error: "authentication-required" }, 401, origin);
+        if (actor.role !== "owner") return jsonResponse({ error: "owner-access-required" }, 403, origin);
+        const status = await testTitan(env);
+        return status === "accepted" ? jsonResponse({status}, 200, origin)
+          : jsonResponse({error: status}, 502, origin);
+      } catch {
+        return jsonResponse({error:"owner-check-failed"}, 503, origin);
       }
     }
 
