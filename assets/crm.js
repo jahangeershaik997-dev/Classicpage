@@ -575,7 +575,53 @@ el('copyInviteBtn')?.addEventListener('click', () => {
   navigator.clipboard.writeText(el('agentInviteLink').value).then(() => toast('Invitation link copied.'));
 });
 
+function mountPaymentTest(){
+ const panel=el('paymentTest');
+ if(!panel||state.session?.role!=='owner'||panel.childElementCount)return;
+ panel.innerHTML='<summary style="cursor:pointer">₹1 internal payment test</summary><div class="test-body"></div>';
+ const body=panel.querySelector('div');
+ async function call(data){
+   body.textContent='Checking…';
+   try{
+     const result=await apiCall('/api/owner/payment-test',data);
+     body.replaceChildren();
+     const add=(tag,txt)=>{const e=document.createElement(tag);e.textContent=txt;body.append(e);return e};
+     const button=(txt,fn)=>{const e=add('button',txt);e.type='button';e.className='btn-primary';e.onclick=fn};
+     if(result.state==='empty'){
+       add('p','Real ₹1 transfer · No tickets or sales. Use a second inbox you control for the buyer copy.');
+       const email=add('input','');email.type='email';email.required=true;email.placeholder='Test buyer email';email.style.cssText='width:100%;padding:12px;margin-bottom:12px';
+       button('Create ₹1 test',()=>{if(email.reportValidity())call({action:'create',email:email.value})});
+       return;
+     }
+     add('p',result.id+' · '+result.state+' · '+result.email);
+     if(result.state==='PENDING'){
+       add('p','Pay ₹1 once to '+result.payee+' from a different account. Check the recipient in your UPI app. If already paid, skip this step.');
+       if(window.ClassicQR){
+         const qr=new window.ClassicQR(-1,1);qr.addData(result.uri);qr.make();
+         const n=qr.getModuleCount(),c=add('canvas','');c.width=c.height=(n+8)*6;c.style.cssText='display:block;width:min(220px,100%);margin-bottom:12px';
+         const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,c.width,c.height);g.fillStyle='black';
+         for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))g.fillRect((x+4)*6,(y+4)*6,6,6);
+       }
+       if(result.uri?.startsWith('upi://pay?')){const link=add('a','Open UPI app · ₹1');link.href=result.uri;link.style.color='#f6d794'}
+       add('p','After checking the receiving bank statement, enter the credited amount in rupees and the 12-digit UPI reference.');
+       const amount=add('input',''),ref=add('input','');
+       amount.type='number';amount.step='0.01';amount.placeholder='Amount received (₹)';ref.placeholder='12-digit UPI reference';ref.inputMode='numeric';
+       for(const e of [amount,ref])e.style.cssText='width:100%;padding:12px;margin-bottom:10px';
+       const label=add('label',' I matched this ₹1 credit and reference in the receiving bank statement.');
+       label.style.display='block';const check=document.createElement('input');check.type='checkbox';label.prepend(check);
+       button('Confirm credit and send test emails',()=>{
+         if(!check.checked||Number(amount.value)!==1||!/^\d{12}$/.test(ref.value.trim()))return toast('Match the amount, reference and statement first.');
+         call({action:'verify',id:result.id,amount:100,ref:ref.value.trim(),matched:true});
+       });
+     }else add('p','Owner email: '+result.ownerResult+' · Buyer email: '+result.buyerResult+' · Check both inboxes for delivery.');
+     button('Refresh test status',()=>call({action:'status'}));
+   }catch(e){body.textContent=e.message;const retry=document.createElement('button');retry.textContent='Reload test status';retry.onclick=()=>call({action:'status'});body.append(retry)}
+ }
+ panel.ontoggle=()=>{if(panel.open)call({action:'status'})};
+}
+
 function renderVerifyQueue() {
+  mountPaymentTest();
   const pending = state.orders.filter((o) => o.order_status === 'awaiting_payment' && Date.parse(o.reservation_expires_at) > Date.now());
   const container = el('verifyQueueList');
   if (!pending.length) {

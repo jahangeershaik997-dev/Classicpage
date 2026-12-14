@@ -330,6 +330,47 @@ async function receiptStatus(request,env,origin) {
   return jsonResponse({state:o.order_status==="awaiting_payment"&&Date.parse(o.reservation_expires_at)>Date.now()?"pending":"expired"},200,origin);
 }
 
+
+async function paymentTest(request,env,origin){
+  if(request.method!=="POST"||!ALLOWED_ORIGINS.has(origin))return jsonResponse({error:"forbidden"},403,origin);
+  try{
+    const actor=await authenticatedActor(request,env);
+    if(actor?.role!=="owner")return jsonResponse({error:"owner-only"},403,origin);
+    const b=await parseJson(request);
+    if(!['create','status','verify'].includes(b?.action))return jsonResponse({error:"invalid-action"},400,origin);
+    const owner="sheshu@classicpage.in";
+    const payload={action:b.action};
+    if(b.action==="create"){
+      const email=String(b.email||"").trim().toLowerCase();
+      if(!validMailbox(email)||!/^\w[\w.+-]*@[\w.-]+$/.test(email)||email===owner)return jsonResponse({error:"Enter a separate test inbox you control."},400,origin);
+      const [route]=await rows(env,"payment_route_settings?select=upi_id&route=eq.odd&limit=1");
+      if(!route?.upi_id)throw Error();
+      Object.assign(payload,{email,payee:route.upi_id,id:"CPTEST"+crypto.randomUUID().replaceAll("-","").slice(0,16)});
+    }
+    if(b.action==="verify"){
+      if(b.matched!==true||b.amount!==100||typeof b.ref!=="string"||!/^\d{12}$/.test(b.ref))return jsonResponse({error:"Check the ₹1 credit and 12-digit UPI reference."},400,origin);
+      Object.assign(payload,{matched:true,amount:100,id:b.id,ref:b.ref});
+    }
+    async function post(data){
+      const res=await fetch(env.SHEETS_WEBHOOK_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...data,event:"internal_payment_test",secret:env.SHEETS_WEBHOOK_SECRET})});
+      const value=await res.json();
+      if(!res.ok||!value.ok||!value.state)throw Error();
+      return value;
+    }
+    let test=await post(payload);
+    if(b.action==="verify"&&test.notify&&test.state==="OWNER VERIFIED"){
+      const message="Classic Page internal test "+test.id+"\nOwner confirmed INR 1.00 against the bank statement. No ticket or draw entry was issued.";
+      const [ownerResult,buyerResult]=await Promise.all([owner,test.email].map(to=>sendTitan(env,to,"INR 1 internal payment test",message)));
+      test=await post({action:"report",id:test.id,ownerResult,buyerResult});
+    }
+    if(test.state==="PENDING"){
+      const params=new URLSearchParams({pa:test.payee,am:"1.00",cu:"INR",tr:test.id,tn:"Internal payment test"});
+      test.uri="upi://pay?"+params;
+    }
+    return jsonResponse(test,200,origin);
+  }catch{return jsonResponse({error:"Could not read test status. Check the Apps Script deployment and Payment Tests tab before retrying. Do not pay twice."},503,origin)}
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -424,6 +465,7 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/owner/payment-test")return paymentTest(request,env,origin);
     if (url.pathname === "/api/owner/email-test") {
       if (request.method !== "POST") return jsonResponse({ error: "method-not-allowed" }, 405, origin);
       if (!ALLOWED_ORIGINS.has(origin)) return jsonResponse({ error: "origin-not-allowed" }, 403, origin);

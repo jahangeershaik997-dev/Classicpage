@@ -19,6 +19,7 @@ function doPost(e) {
     const expected = props.getProperty("CLASSICPAGE_WEBHOOK_SECRET");
     const ownerEmail = props.getProperty("CLASSICPAGE_OWNER_EMAIL");
     if (!expected || payload.secret !== expected || !ownerEmail) return output({ ok: false }, 403);
+    if(payload.event==="internal_payment_test")return paymentCheck(payload,props);
     if (!["order_pending", "payment_verified"].includes(payload.event) ||
         typeof payload.order_id !== "string" || typeof payload.order_code !== "string") {
       return output({ ok: false }, 400);
@@ -157,5 +158,40 @@ function rebuildTicketReport(){
     const orders=book.getSheetByName("Orders");
     if(orders&&orders.getLastRow()>1)orders.getRange(2,1,orders.getLastRow()-1,25).getValues().forEach(r=>recordTickets(book,r));
     SpreadsheetApp.flush();
+  }finally{lock.releaseLock()}
+}
+
+// One stand-alone bank reconciliation test. Never creates ticket or sales rows.
+function paymentCheck(p,props){
+  const lock=LockService.getScriptLock();
+  lock.waitLock(10000);
+  try{
+    const book=SpreadsheetApp.openById(props.getProperty('CLASSICPAGE_SHEET_ID'));
+    const sheet=book.getSheetByName('Payment Tests')||book.insertSheet('Payment Tests');
+    if(!sheet.getLastRow())sheet.appendRow(['Test ID','Created','INR','Payee','Test buyer email','Status','Reference','Owner verified at','Owner email result','Buyer email result']);
+    if(sheet.getLastRow()===1){
+      if(p.action!=='create')return output({ok:true,state:'empty'});
+      if(!/^CPTEST[0-9a-f]{16}$/.test(p.id)||!/^\w[\w.-]*@[\w.-]+$/.test(p.payee)||!/^\w[\w.+-]*@[\w.-]+$/.test(p.email))return output({ok:false});
+      sheet.appendRow([p.id,new Date(),1,p.payee,p.email,'PENDING','','','','']);
+    }
+    const n=sheet.getLastRow();
+    const r=sheet.getRange(n,1,1,10).getValues()[0];
+    if(r[2]!==1||!/^CPTEST[0-9a-f]{16}$/.test(r[0]))return output({ok:false});
+    let notify=false;
+    if(p.action==='verify'){
+      if(p.id!==r[0]||p.matched!==true||p.amount!==100||!/^\d{12}$/.test(p.ref))return output({ok:false});
+      if(r[5]==='PENDING'){
+        r[5]='OWNER VERIFIED';r[6]=p.ref;r[7]=new Date();r[8]=r[9]='QUEUED';
+        sheet.getRange(n,7).setNumberFormat('@');
+        sheet.getRange(n,6,1,5).setValues([r.slice(5)]);
+        notify=true;
+      }
+    }
+    if(p.action==='report'&&p.id===r[0]&&r[5]==='OWNER VERIFIED'){
+      r[8]=safeCell(p.ownerResult);r[9]=safeCell(p.buyerResult);
+      sheet.getRange(n,9,1,2).setValues([r.slice(8)]);
+    }
+    SpreadsheetApp.flush();
+    return output({ok:true,id:r[0],payee:r[3],email:r[4],state:r[5],ownerResult:r[8],buyerResult:r[9],notify});
   }finally{lock.releaseLock()}
 }
