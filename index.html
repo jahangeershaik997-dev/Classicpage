@@ -422,9 +422,11 @@ render();
    const top=add(area,'div');top.className='row';
    add(top,'strong',trn('Orders','ఆర్డర్లు')+' · '+r.count);
    button(top,trn('Refresh','రిఫ్రెష్'),()=>historyPage(offset));
-   button(top,trn('Sign out & forget device','లాగ్ అవుట్'),async()=>{
-     if(await call('logout')){currentOrder=null;$('resume').hidden=true;try{sessionStorage.removeItem('cp-current')}catch{}modal.close()}
-   });
+   async function endSession(action){
+     if(await call(action)){currentOrder=null;$('resume').hidden=true;try{sessionStorage.removeItem('cp-current')}catch{}modal.close()}
+   }
+   button(top,trn('Lock with PIN','PINతో లాక్ చేయండి'),()=>endSession('lock'));
+   button(top,trn('Sign out & forget device','లాగ్ అవుట్ చేసి పరికరాన్ని తొలగించండి'),()=>endSession('logout'));
    if(!r.count)add(area,'p',trn('No linked orders yet. Use the same mobile number and email at checkout. Test transactions do not appear here.','ఇంకా ఆర్డర్లు లేవు. అదే మొబైల్, ఈమెయిల్‌తో బుక్ చేయండి.'));
    for(const o of r.orders){
      const card=add(area,'article');

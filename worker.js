@@ -466,8 +466,10 @@ export class CustomerVault {
       await s.put("auth",auth);return {device:auth.device,session:auth.session};
     }
     if(!auth.session||auth.session!==b.token||auth.until<=now)return {error:"sign-in"};
-    if(b.action==="logout"){
-      delete auth.session;delete auth.device;await s.put("auth",auth);return {ok:true}
+    if(b.action==="logout"||b.action==="lock"){
+      delete auth.session;
+      if(b.action==="logout")delete auth.device;
+      await s.put("auth",auth);return {ok:true}
     }
     if(b.action!=="history")return {error:"invalid"};
     const count=await s.get("count")||0, keys=[];
@@ -479,7 +481,7 @@ export class CustomerVault {
 async function customerPortal(request,env,origin){
   if(request.method!=="POST"||!ALLOWED_ORIGINS.has(origin))return jsonResponse({error:"forbidden"},403);
   const b=await parseJson(request),action=b?.action;
-  if(!["request","verify","login","history","logout"].includes(action))return jsonResponse({error:"invalid"},400);
+  if(!["request","verify","login","history","lock","logout"].includes(action))return jsonResponse({error:"invalid"},400);
   const mobile=String(b.mobile||"").trim(),email=String(b.email||"").trim().toLowerCase();
   const cookie=name=>((request.headers.get("Cookie")||"").split(/;\s*/).find(c=>c.startsWith("__Host-cp-"+name+"="))||"").split("=")[1]||"";
   let [id,token]=cookie(action==="login"?"device":"session").split(".");
@@ -511,9 +513,9 @@ async function customerPortal(request,env,origin){
   }
   const offset=Number.isSafeInteger(b.offset)&&b.offset>=0?b.offset:0;
   const r=await accountCall(env,id,{action,token,offset});
-  if(action==="logout"){
+  if(action==="lock"||action==="logout"){
     const response=respond({ok:true});
-    for(const name of ["session","device"])response.headers.append("Set-Cookie",accountCookie(name,"",0));
+    for(const name of (action==="lock"?["session"]:["session","device"]))response.headers.append("Set-Cookie",accountCookie(name,"",0));
     return response;
   }
   if(r.error)return respond(r);
