@@ -333,6 +333,7 @@ async function receiptStatus(request,env,origin) {
 
 async function paymentTest(request,env,origin){
   if(request.method!=="POST"||!ALLOWED_ORIGINS.has(origin))return jsonResponse({error:"forbidden"},403,origin);
+  let issue="Owner session check failed. Sign in again.";
   try{
     const actor=await authenticatedActor(request,env);
     if(actor?.role!=="owner")return jsonResponse({error:"owner-only"},403,origin);
@@ -340,6 +341,10 @@ async function paymentTest(request,env,origin){
     if(!['create','status','verify'].includes(b?.action))return jsonResponse({error:"invalid-action"},400,origin);
     const owner="sheshu@classicpage.in";
     const payload={action:b.action};
+    if(!env.SHEETS_WEBHOOK_SECRET?.trim())return jsonResponse({error:"Missing SHEETS_WEBHOOK_SECRET in Cloudflare."},503,origin);
+    const endpoint=env.SHEETS_WEBHOOK_URL?.trim()||"";
+    if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(endpoint))return jsonResponse({error:"Check SHEETS_WEBHOOK_URL in Cloudflare. Use the deployed Apps Script /exec URL."},503,origin);
+    issue="Unable to load the first UPI route from Supabase.";
     if(b.action==="create"){
       const email=String(b.email||"").trim().toLowerCase();
       if(!validMailbox(email)||!/^\w[\w.+-]*@[\w.-]+$/.test(email)||email===owner)return jsonResponse({error:"Enter a separate test inbox you control."},400,origin);
@@ -352,13 +357,28 @@ async function paymentTest(request,env,origin){
       Object.assign(payload,{matched:true,amount:100,id:b.id,ref:b.ref});
     }
     async function post(data){
-      const res=await fetch(env.SHEETS_WEBHOOK_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...data,event:"internal_payment_test",secret:env.SHEETS_WEBHOOK_SECRET})});
+      issue="Apps Script connection failed. Check the active web app deployment.";
+      let res=await fetch(endpoint,{redirect:"manual",method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...data,event:"internal_payment_test",secret:env.SHEETS_WEBHOOK_SECRET})});
+      if([301,302,303,307,308].includes(res.status)){
+        const dest=new URL(res.headers.get("Location")||"/",endpoint);
+        issue="Apps Script redirected to sign-in. Check web app access and the deployed /exec URL.";
+        if(dest.origin!=="https://script.googleusercontent.com"||![302,303].includes(res.status))throw Error();
+        issue="Could not retrieve Apps Script result. Check Executions.";
+        res=await fetch(dest.href,{method:"GET",redirect:"manual"});
+      }
+      issue="Apps Script HTTP "+res.status+". Check deployment access and /exec URL.";
+      if(!res.ok)throw Error();
+      issue="Apps Script did not return JSON. Check deployment permissions and doPost execution logs.";
       const value=await res.json();
-      if(!res.ok||!value.ok||!value.state)throw Error();
+      issue=value?.error==="webhook-processing-failed"?"Sheet operation failed. Check CLASSICPAGE_SHEET_ID and spreadsheet editor access.":"Webhook rejected. Check deployed version, matching webhook secrets and CLASSICPAGE_OWNER_EMAIL.";
+      if(!value?.ok)throw Error();
+      issue="Unexpected Apps Script result. Check the deployed Code.gs version.";
+      if(!["empty","PENDING","OWNER VERIFIED"].includes(value.state))throw Error();
       return value;
     }
     let test=await post(payload);
     if(b.action==="verify"&&test.notify&&test.state==="OWNER VERIFIED"){
+      issue="Verification recorded. Check email delivery in Payment Tests.";
       const message="Classic Page internal test "+test.id+"\nOwner confirmed INR 1.00 against the bank statement. No ticket or draw entry was issued.";
       const [ownerResult,buyerResult]=await Promise.all([owner,test.email].map(to=>sendTitan(env,to,"INR 1 internal payment test",message)));
       test=await post({action:"report",id:test.id,ownerResult,buyerResult});
@@ -368,7 +388,7 @@ async function paymentTest(request,env,origin){
       test.uri="upi://pay?"+params;
     }
     return jsonResponse(test,200,origin);
-  }catch{return jsonResponse({error:"Could not read test status. Check the Apps Script deployment and Payment Tests tab before retrying. Do not pay twice."},503,origin)}
+  }catch{return jsonResponse({error:issue+" Do not pay twice."},503,origin)}
 }
 
 export default {
