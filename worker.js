@@ -391,6 +391,144 @@ async function paymentTest(request,env,origin){
   }catch{return jsonResponse({error:issue+" Do not pay twice."},503,origin)}
 }
 
+
+// Private customer data is scoped to the exact mobile + checkout email.
+// No customer record is ever selected by a mutable contact field alone.
+async function customerDigest(text,secret){
+  const enc=new TextEncoder(), bytes=enc.encode(text);
+  const value=secret?await crypto.subtle.sign("HMAC",await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]),bytes):await crypto.subtle.digest("SHA-256",bytes);
+  return [...new Uint8Array(value)].map(n=>n.toString(16).padStart(2,"0")).join("");
+}
+function sameDigest(a,b){
+  if(!a||!b||a.length!==64||b.length!==64)return false;
+  let diff=0;for(let i=0;i<64;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  return diff===0;
+}
+function accountCookie(name,val,seconds){
+  return "__Host-cp-"+name+"="+val+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+seconds;
+}
+async function accountId(mobile,email){return customerDigest("classic.customer.1:"+mobile+":"+email)}
+async function accountCall(env,id,data){
+  const ns=env.CUSTOMER_VAULT;
+  const res=await ns.get(ns.idFromName(id)).fetch("https://private.local/",{method:"POST",body:JSON.stringify(data)});
+  if(!res.ok)throw Error("vault");
+  return res.json();
+}
+export class CustomerVault {
+  constructor(ctx,env){this.ctx=ctx;this.env=env}
+  async fetch(request){
+    const b=await request.json();
+    const result=await this.ctx.blockConcurrencyWhile(()=>this.handle(b));
+    return Response.json(result);
+  }
+  async handle(b){
+    const s=this.ctx.storage,now=Date.now();
+    if(b.action==="link"){
+      const key="order:"+b.orderId;
+      if(!await s.get(key)){
+        const count=(await s.get("count")||0)+1;
+        await s.put({[key]:count,["entry:"+count]:b.orderId,count});
+      }
+      return {ok:true};
+    }
+    if(b.action==="limit"){
+      let window=await s.get("limit");
+      if(!window||window.until<=now)window={until:now+3600000,count:0};
+      if(++window.count>b.max)return {error:"Please wait before requesting more codes."};
+      await s.put("limit",window);return {ok:true}
+    }
+    const auth=await s.get("auth")||{};
+    if(b.action==="request"){
+      if(auth.sent>now-60000)return {error:"Wait one minute before requesting another code."};
+      const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
+      Object.assign(auth,{sent:now,remaining:5,otp:await customerDigest(b.id+":otp:"+code,this.env.SUPABASE_SECRET_KEY)});
+      await s.put("auth",auth);
+      return {code}
+    }
+    if(b.action==="verify"||b.action==="login"){
+      const pin=await customerDigest(b.id+":pin:"+b.mobile+":"+b.pin,this.env.SUPABASE_SECRET_KEY);
+      if(b.action==="verify"){
+        if(!auth.otp||auth.sent+600000<=now||auth.remaining<=0)return {error:"Request a new email code."};
+        if(!sameDigest(auth.otp,await customerDigest(b.id+":otp:"+b.code,this.env.SUPABASE_SECRET_KEY))){
+          auth.remaining--;await s.put("auth",auth);return {error:"Incorrect email code."}
+        }
+        delete auth.otp;
+        auth.device=crypto.randomUUID();auth.deviceUntil=now+30*86400000;auth.pin=pin;
+      }else{
+        if(!auth.device||auth.deviceUntil<=now||auth.device!==b.token)return {error:"Verify your email on this device first."};
+        if(!sameDigest(auth.pin,pin)){
+          auth.failed=(auth.failed||0)+1;
+          if(auth.failed>=5)delete auth.device;
+          await s.put("auth",auth);return {error:"Check your mobile number and PIN or verify your email again."}
+        }
+      }
+      auth.failed=0;auth.session=crypto.randomUUID();auth.until=now+3600000;
+      await s.put("auth",auth);return {device:auth.device,session:auth.session};
+    }
+    if(!auth.session||auth.session!==b.token||auth.until<=now)return {error:"sign-in"};
+    if(b.action==="logout"){
+      delete auth.session;delete auth.device;await s.put("auth",auth);return {ok:true}
+    }
+    if(b.action!=="history")return {error:"invalid"};
+    const count=await s.get("count")||0, keys=[];
+    for(let n=count-b.offset;n>0&&keys.length<8;n--)keys.push("entry:"+n);
+    const entries=keys.length?await s.get(keys):new Map();
+    return {count,ids:keys.map(k=>entries.get(k)).filter(Boolean)};
+  }
+}
+async function customerPortal(request,env,origin){
+  if(request.method!=="POST"||!ALLOWED_ORIGINS.has(origin))return jsonResponse({error:"forbidden"},403);
+  const b=await parseJson(request),action=b?.action;
+  if(!["request","verify","login","history","logout"].includes(action))return jsonResponse({error:"invalid"},400);
+  const mobile=String(b.mobile||"").trim(),email=String(b.email||"").trim().toLowerCase();
+  const cookie=name=>((request.headers.get("Cookie")||"").split(/;\s*/).find(c=>c.startsWith("__Host-cp-"+name+"="))||"").split("=")[1]||"";
+  let [id,token]=cookie(action==="login"?"device":"session").split(".");
+  const respond=data=>jsonResponse(data,200,origin);
+  if(action==="request"||action==="verify"){
+    if(!/^[6-9]\d{9}$/.test(mobile)||!validMailbox(email))return respond({error:"Check your mobile and email."});
+    id=await accountId(mobile,email);
+  }
+  if(!/^[a-f0-9]{64}$/.test(id))return respond({error:action==="login"?"Verify your email on this device first.":"sign-in"});
+  if(action==="request"){
+    if(!b.challenge||!await verifyTurnstile(b.challenge,env.TURNSTILE_SECRET_KEY,request))return respond({error:"Complete the security check and try again."});
+    for(const [scope,max] of [["email:"+email,5],["ip:"+(request.headers.get("CF-Connecting-IP")||"unknown"),20]]){
+      const limited=await accountCall(env,await customerDigest(scope),{action:"limit",max});
+      if(limited.error)return respond(limited);
+    }
+    const r=await accountCall(env,id,{action,id});
+    if(r.error)return respond(r);
+    const outcome=await sendTitan(env,email,"Customer sign-in code","Your Classic Page sign-in code is "+r.code+". It expires in 10 minutes. Mobile ending "+mobile.slice(-4)+". Do not share it. If you did not request this, ignore this email.");
+    return respond(outcome==="accepted"?{ok:true}:{error:"Could not send the code. Try again in a minute."});
+  }
+  if(action==="login"||action==="verify"){
+    if(!/^[6-9]\d{9}$/.test(mobile)||!/^\d{4}$/.test(b.pin)||action==="verify"&&!/^\d{6}$/.test(b.code))return respond({error:"Check mobile, PIN and code."});
+    const r=await accountCall(env,id,{action,id,mobile,token,pin:b.pin,code:b.code});
+    if(r.error)return respond(r);
+    const response=respond({ok:true});
+    response.headers.append("Set-Cookie",accountCookie("session",id+"."+r.session,3600));
+    if(action==="verify")response.headers.append("Set-Cookie",accountCookie("device",id+"."+r.device,2592000));
+    return response;
+  }
+  const offset=Number.isSafeInteger(b.offset)&&b.offset>=0?b.offset:0;
+  const r=await accountCall(env,id,{action,token,offset});
+  if(action==="logout"){
+    const response=respond({ok:true});
+    for(const name of ["session","device"])response.headers.append("Set-Cookie",accountCookie(name,"",0));
+    return response;
+  }
+  if(r.error)return respond(r);
+  if(!r.ids.length)return respond({count:r.count,orders:[]});
+  const orders=await rows(env,"orders?id=in.("+r.ids.join(",")+")&select=id,order_code,quantity,amount_paise,created_at,order_status,payment_status,reservation_expires_at,draws(draw_number)&order=created_at.desc");
+  const result=[];
+  for(const o of orders){
+    const verified=o.order_status==="confirmed"&&o.payment_status==="verified";
+    const expired=o.order_status==="awaiting_payment"&&Date.parse(o.reservation_expires_at)<=Date.now();
+    const codes=verified?await issuedTickets(env,o.id):[];
+    result.push({reference:o.order_code,draw:o.draws?.draw_number,quantity:o.quantity,amount:o.amount_paise,date:o.created_at,status:verified?"verified":expired?"expired":o.order_status,codes});
+  }
+  return respond({count:r.count,orders:result});
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -399,6 +537,10 @@ export default {
       if(url.pathname==="/api/tickets" && request.method==="GET")return await inventory(env,url);
       if(url.pathname==="/api/receipt")return await receiptStatus(request,env,origin);
     }catch{return jsonResponse({error:"try-again"},503,origin)}
+    if(url.pathname==="/api/customer"){
+      try{return await customerPortal(request,env,origin)}
+      catch{return jsonResponse({error:"Account service unavailable."},503,origin)}
+    }
     if(url.pathname==="/api/config") return jsonResponse({url:env.SUPABASE_URL,key:env.SUPABASE_PUBLISHABLE_KEY,siteKey:env.TURNSTILE_SITE_KEY,open:!!(env.ORDER_API_ENABLED==="true"&&env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY&&env.SUPABASE_SECRET_KEY)},200);
 
     if (url.pathname === "/api/health") {
@@ -759,6 +901,12 @@ export default {
           return jsonResponse({ error: "payment-route-unavailable" }, 502, origin);
         }
 
+        // Only the first reservation response includes coupon_codes. Never relink on replay.
+        if(Array.isArray(result.coupon_codes)&&result.coupon_codes.length&&drawNumber===6){
+          const account=await accountId(mobile,email);
+          const link=()=>accountCall(env,account,{action:"link",orderId:result.order_id});
+          try{await link()}catch{ctx.waitUntil(link().catch(()=>console.error("Order history link unavailable")))}
+        }
         let locationStored = false;
         if (result.order_id && latitude !== null && env.SUPABASE_SECRET_KEY) {
           const locationResponse = await serviceJson(
