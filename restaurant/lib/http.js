@@ -74,10 +74,10 @@ export async function timedFetch(url, init, ms, timeoutCode = 'provider_unavaila
   }
 }
 
-export async function readBody(request) {
-  check(Number(request.headers.get('content-length') || 0) <= MAX_BODY, 'too_large', 413);
+export async function readBody(request, max = MAX_BODY) {
+  check(Number(request.headers.get('content-length') || 0) <= max, 'too_large', 413);
   const bytes = new Uint8Array(await request.arrayBuffer());
-  check(bytes.byteLength <= MAX_BODY, 'too_large', 413);
+  check(bytes.byteLength <= max, 'too_large', 413);
   return bytes;
 }
 

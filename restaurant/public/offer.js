@@ -10,6 +10,7 @@ export function showOffer(s, offers = []) {
   list.replaceChildren(...offers.map(o => {
     const card = document.createElement('div'); card.className = 'offercard';
     const add = (cls, text) => { if (!text) return; const e = document.createElement('div'); e.className = cls; e.textContent = text; card.append(e); };
+    if (o.image_url) { const im = document.createElement('img'); im.src = o.image_url; im.alt = o.title; im.className = 'offerimg'; im.loading = 'lazy'; card.append(im); }
     add('otitle', o.title + (o.starts_on > today ? ' · starts soon' : ''));
     add('odates', fmt(o.starts_on) + ' – ' + fmt(o.ends_on));
     add('oprize', o.prize ? 'Win: ' + o.prize + (o.worth_paise != null ? ' (worth ' + rupees(o.worth_paise) + ')' : '') : o.worth_paise != null ? 'Worth ' + rupees(o.worth_paise) : '');

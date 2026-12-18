@@ -62,11 +62,11 @@ function tab(name) {
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== name);
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
   note('');
-  ({ bills: loadBills, reports: runReport, consents: loadConsents, offers: loadOffers })[name]?.().catch(e => note(e.message, true));
+  ({ bills: loadBills, reports: runReport, consents: loadConsents, settings: loadOffers })[name]?.().catch(e => note(e.message, true));
 }
 
-const formData = form => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, v === 'true' ? true : v === 'false' ? false : v]));
-function fill(form, obj) { for (const el of form.elements) if (el.name) el.value = obj[el.name] ?? (el.tagName === 'SELECT' ? el.options[0]?.value : ''); }
+const formData = form => Object.fromEntries([...new FormData(form)].filter(([, v]) => !(v instanceof File)).map(([k, v]) => [k, v === 'true' ? true : v === 'false' ? false : v]));
+function fill(form, obj) { for (const el of form.elements) if (el.name && el.type !== 'file' && el.type !== 'checkbox') el.value = obj[el.name] ?? (el.tagName === 'SELECT' ? el.options[0]?.value : ''); }
 const num = v => v === '' || v === undefined || v === null ? null : Number(v);
 
 async function loadCatalog() {
@@ -205,11 +205,24 @@ async function loadOffers() {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   $('offerRows').innerHTML = offers.map(o => {
     const status = !o.active ? 'Hidden' : o.ends_on < today ? 'Ended' : o.starts_on > today ? 'Upcoming' : 'Running now';
-    return `<tr><td>${esc(o.title)}</td><td>${day(o.starts_on)} – ${day(o.ends_on)}</td><td>${esc(o.prize || '—')}</td><td>${o.worth_paise != null ? money(o.worth_paise) : '—'}</td><td>${status}</td><td>${o.coupons}</td>
+    return `<tr><td>${o.image_url ? `<img src="${esc(o.image_url)}" alt="" style="width:64px;border-radius:6px">` : '—'}</td><td>${esc(o.title)}</td><td>${day(o.starts_on)} – ${day(o.ends_on)}</td><td>${esc(o.prize || '—')}</td><td>${o.worth_paise != null ? money(o.worth_paise) : '—'}</td><td>${status}</td><td>${o.coupons}</td>
       <td><button class="ghost small" data-edit-offer="${o.id}" type="button">Edit</button> <button class="ghost small" data-del-offer="${o.id}" type="button">Delete</button></td></tr>`;
   }).join('') || '<tr><td colspan="7" class="muted">No offers yet. Add one below.</td></tr>';
 }
-function resetOffer() { $('offerForm').reset(); $('offerForm').id.value = ''; $('offerFormTitle').textContent = 'Add an offer'; }
+function resetOffer() { $('offerForm').reset(); $('offerForm').id.value = ''; $('offerFormTitle').textContent = 'Add an offer'; $('offerPreview').hidden = true; }
+// Shrink the chosen picture in the browser (max 1200px, JPEG) so it uploads fast and loads fast for customers.
+async function shrink(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('Please choose a JPG, PNG or WebP picture.');
+  const bmp = await createImageBitmap(file);
+  for (const [max, q] of [[1200, 0.82], [1000, 0.72], [800, 0.62], [600, 0.55]]) {
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', q);
+    if (url.length <= 600000) return url;
+  }
+  throw new Error('That picture is too large. Please choose a smaller one.');
+}
 
 async function loadConsents() {
   const rows = await api('consents');
@@ -255,7 +268,8 @@ function wire() {
       else if (d.editDisc) { const x = catalog.discounts.find(y => String(y.id) === d.editDisc); fill($('discForm'), { ...x, active: String(x.active), auto_apply: String(x.auto_apply) }); }
       else if (d.editOffer) { const o = offers.find(x => String(x.id) === d.editOffer);
         fill($('offerForm'), { ...o, worth: o.worth_paise != null ? o.worth_paise / 100 : '', active: String(o.active) });
-        $('offerFormTitle').textContent = 'Edit offer: ' + o.title; $('offerForm').scrollIntoView({ behavior: 'smooth' }); }
+        $('offerFormTitle').textContent = 'Edit offer: ' + o.title;
+        $('offerPreview').hidden = !o.image_url; if (o.image_url) $('offerPreview').src = o.image_url; $('offerForm').scrollIntoView({ behavior: 'smooth' }); }
       else if (d.delOffer) { if (!confirm('Delete this offer?')) return;
         const r = await api('offer/delete', { id: Number(d.delOffer) });
         note(r.outcome === 'turned_off' ? 'This offer already has coupons, so it was hidden instead of deleted.' : 'Offer deleted.'); await loadOffers(); }
@@ -275,8 +289,10 @@ function wire() {
     save('settings', { ...f, bill_validity_minutes: num(f.bill_validity_minutes), coupon_limit: num(f.coupon_limit) }, 'Restaurant details saved.'); };
   $('offerNew').onclick = resetOffer;
   $('offerForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
-    try { await api('offer', { id: num(f.id), title: f.title, starts_on: f.starts_on, ends_on: f.ends_on, prize: f.prize, details: f.details,
+    try { const file = ev.target.picture.files[0]; const pic = file ? await shrink(file) : null;
+      const saved = await api('offer', { id: num(f.id), title: f.title, starts_on: f.starts_on, ends_on: f.ends_on, prize: f.prize, details: f.details,
         worth_paise: f.worth === '' ? null : Math.round(Number(f.worth) * 100), active: f.active });
+      if (pic || f.remove_picture) await api('offer/image', { id: saved.id, image: pic || '' });
       note('Offer saved. It now shows on the customer website.'); resetOffer(); await loadOffers(); } catch (e) { note(e.message, true); } };
   $('consentForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
     try { await api('consent', { action: 'grant', ...f }); ev.target.reset(); note('Consent recorded.'); loadConsents(); } catch (e) { note(e.message, true); } };

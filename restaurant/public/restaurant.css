@@ -84,3 +84,4 @@ form input:focus{outline:2px solid #efd091;outline-offset:1px}
 .odates{color:#ecd09a;font-weight:600;letter-spacing:.04em;margin:4px 0 6px}
 
 .offercard{padding:.5rem 0;border-bottom:1px dashed rgba(240,208,140,.3)}.offercard:last-child{border-bottom:0}.oprize{font-weight:700;margin:.2rem 0}
+.offerimg{display:block;width:100%;max-height:320px;object-fit:cover;border-radius:12px;margin-bottom:.6rem}

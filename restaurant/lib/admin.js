@@ -55,6 +55,12 @@ export async function admin(env, request, url, data, deps) {
       if (p.ends_on < p.starts_on) throw new AppError('validation_failed', 400, 'The end date must be on or after the start date.');
       return reply(await rpc(env, 'rt_admin_save_offer', { ...a, p }));
     }
+    case 'POST offer/image': {
+      const img = body.image === '' || body.image === null ? '' : String(body.image || '');
+      if (img && !(img.length <= 800000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img)))
+        throw new AppError('validation_failed', 400, 'Please choose a JPG, PNG or WebP picture.');
+      return reply(await rpc(env, 'rt_admin_offer_image', { ...a, p_id: optInt(body.id, 1, 2 ** 53), p_image: img }));
+    }
     case 'POST offer/delete': return reply(await rpc(env, 'rt_admin_delete_offer', { ...a, p_id: optInt(body.id, 1, 2 ** 53) }));
     case 'GET coupons': return reply(await rpc(env, 'rt_admin_coupon_series', a));
     case 'POST settings': return reply(await rpc(env, 'rt_admin_save_settings', { ...a, p: {

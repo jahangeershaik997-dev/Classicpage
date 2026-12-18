@@ -4,6 +4,7 @@ import { createOrder, placeOrder, readBill, readMenu, reconcile, verifyPayment, 
 import { processOutbox } from './lib/notify.js';
 import { whatsappWebhook } from './lib/whatsapp.js';
 import { admin } from './lib/admin.js';
+import { rpc } from './lib/db.js';
 
 const CUSTOMER = { '/api/restaurant/menu': readMenu, '/api/restaurant/order': placeOrder, '/api/restaurant/bill': readBill, '/api/razorpay/create-order': createOrder, '/api/razorpay/verify-payment': verifyPayment };
 
@@ -30,7 +31,7 @@ export function createApp(deps) {
           requireDbConfig(env);
           check(['GET', 'POST'].includes(request.method), 'method_not_allowed', 405);
           let data = null;
-          if (request.method === 'POST') { checkOrigin(request, url); checkJson(request); data = parseJson(await readBody(request)); }
+          if (request.method === 'POST') { checkOrigin(request, url); checkJson(request); data = parseJson(await readBody(request, route.endsWith('/offer/image') ? 900000 : undefined)); }
           else if (request.headers.get('origin')) checkOrigin(request, url);
           return await admin(env, request, url, data, d);
         }
@@ -38,6 +39,16 @@ export function createApp(deps) {
           check(request.method === 'POST', 'method_not_allowed', 405);
           requirePaymentConfig(env);
           return await webhook(env, request, await readBody(request), ctx, d);
+        }
+        const img = /^\/api\/restaurant\/offer-image\/(\d{1,15})$/.exec(route);
+        if (img) {
+          check(request.method === 'GET', 'method_not_allowed', 405);
+          requireDbConfig(env);
+          const data = await rpc(env, 'rt_public_offer_image', { p_id: Number(img[1]) });
+          const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(data || '');
+          if (!m) fail('not_found', 404);
+          const bin = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0));
+          return new Response(bin, { headers: { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' } });
         }
         const handler = CUSTOMER[route];
         if (!handler) fail('not_found', 404);
