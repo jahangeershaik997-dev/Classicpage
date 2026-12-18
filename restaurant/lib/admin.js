@@ -68,6 +68,7 @@ export async function admin(env, request, url, data, deps) {
       phone: str(body.phone, 20, /^\+?[0-9 ()-]{6,20}$/), support_email: str(body.support_email, 160),
       gstin: str(body.gstin, 15, /^[0-9]{2}[A-Za-z0-9]{13}$/), prices_include_tax: bool(body.prices_include_tax), bill_validity_minutes: optInt(body.bill_validity_minutes, 5, 10080),
       receipt_footer: str(body.receipt_footer, 400), about_text: str(body.about_text, 1000), opening_hours: str(body.opening_hours, 200),
+      hero_title: str(body.hero_title, 120), hero_text: str(body.hero_text, 300), order_title: str(body.order_title, 120), order_text: str(body.order_text, 300), offer_line: str(body.offer_line, 200),
       offer_title: str(body.offer_title, 120), coupon_prefix: str(body.coupon_prefix, 3, /^[A-Za-z]{1,3}$/),
       coupon_limit: optInt(body.coupon_limit, 1, 1000000), coupon_from: str(body.coupon_from, 10, /^\d{4}-\d{2}-\d{2}$/), coupon_to: str(body.coupon_to, 10, /^\d{4}-\d{2}-\d{2}$/) } }));
     case 'POST category': return reply(await rpc(env, 'rt_admin_save_category', { ...a, p: {

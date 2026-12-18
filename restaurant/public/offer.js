@@ -1,6 +1,13 @@
 // Shows the owner's festival offers (CRM Offers tab) that are running now or coming up.
 const fmt = d => new Date(d + 'T00:00:00+05:30').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
 const rupees = p => '₹' + (p / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+// Owner's page text from the CRM; empty fields keep the default wording in the page.
+export function pageText(s, page) {
+  const set = (id, v) => { const e = document.getElementById(id); if (e && v) e.textContent = v; };
+  set('heroTitle', page === 'order' ? s.order_title : s.hero_title);
+  set('heroText', page === 'order' ? s.order_text : s.hero_text);
+  set('offerLine', s.offer_line);
+}
 export function showOffer(s, offers = []) {
   const box = document.getElementById('offerBanner');
   if (!box) return;
