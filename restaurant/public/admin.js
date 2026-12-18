@@ -278,7 +278,10 @@ async function shrink(file) {
 
 async function loadConsents() {
   const rows = await api('consents');
-  $('consentRows').innerHTML = rows.map(c => `<tr><td>${esc(c.recipient)}</td><td>${esc(c.role)}</td><td>${when(c.granted_at)}</td><td>${esc(c.source)}</td><td>${c.revoked_at ? when(c.revoked_at) + ' · ' + esc(c.revoke_source || '') : '—'}</td><td>${c.revoked_at ? '' : `<button class="ghost small" data-revoke-consent="${esc(c.recipient)}" type="button">Revoke</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No consent recorded.</td></tr>';
+  const td = (l, h) => `<td data-label="${l}"><span>${h}</span></td>`;
+  $('consentRows').innerHTML = rows.map(c => '<tr>' + td('Number', `<b>${esc(c.recipient)}</b>`) + td('Role', esc(c.role)) + td('Agreed on', when(c.granted_at))
+    + td('How', esc(c.source)) + td('Stopped', c.revoked_at ? when(c.revoked_at) + ' · ' + esc(c.revoke_source || '') : '—')
+    + td('', c.revoked_at ? '' : `<button class="ghost small" data-revoke-consent="${esc(c.recipient)}" type="button">Stop messages</button>`) + '</tr>').join('') || '<tr><td colspan="6" class="muted">No consent recorded.</td></tr>';
 }
 
 async function save(route, body, done = 'Saved.') {
