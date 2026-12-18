@@ -21,6 +21,8 @@ export const MESSAGES = {
   too_large: 'The request was too large.',
   not_configured: 'Online ordering is not available right now. Please try again later.',
   cash_too_low: 'Cash received is less than the bill total.',
+  broadcast_limit: 'You already sent 3 updates today. Try again tomorrow.',
+  whatsapp_not_ready: 'WhatsApp updates are not set up yet (AiSensy key and update campaign needed).',
   shop_closed: 'Sorry, we are not taking online orders right now. Please check back soon.',
   sold_out: 'Sorry, one of the items you chose is sold out. Please remove it and try again.',
   too_many_items: 'That is more items than we can take in one online order. Please reduce the quantity.',

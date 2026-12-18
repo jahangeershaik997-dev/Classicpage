@@ -238,6 +238,14 @@
  </section>
 
  <section data-panel="consents" class="panel" hidden>
+  <h2>Send update on WhatsApp</h2>
+  <p id="bcInfo" class="muted small">Loading…</p>
+  <form id="bcForm" class="grid">
+   <label style="grid-column:1/-1">Message<textarea id="bcMsg" rows="4" minlength="5" maxlength="600" required placeholder="Sankranti special: 10% off on 3 or more bowls till 15 Jan! Order at classicpage.in"></textarea></label>
+   <p class="muted small" style="grid-column:1/-1">Customers see: "Hi &lt;name&gt;, <i>your message</i> – Tea Hut. Reply STOP to stop these messages." · <span id="bcCount">0</span>/600</p>
+   <button id="bcSend" type="submit">Send to everyone</button>
+  </form>
+  <div class="scroll"><table class="cardtable"><thead><tr><th>Sent on</th><th>Message</th><th>Delivered</th><th>Waiting</th><th>Failed</th></tr></thead><tbody id="bcRows"></tbody></table></div>
   <h2>WhatsApp consent records</h2>
   <p class="muted small">Record consent only after the person opted in. Sending also requires the number in TEST_*_WHATSAPP and TEST_*_WHATSAPP_CONSENT. Replying STOP revokes consent automatically.</p>
   <form id="consentForm" class="grid">

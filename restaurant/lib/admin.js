@@ -1,3 +1,4 @@
+import { processBroadcasts, broadcastReady } from './notify.js';
 import { check, fail, reply, timedFetch, UUID, AppError } from './http.js';
 import { DB_TIMEOUT_MS, rateLimit, notificationCandidates } from './config.js';
 import { rpc } from './db.js';
@@ -62,6 +63,14 @@ export async function admin(env, request, url, data, deps) {
     }
     case 'POST item/image': return reply(await rpc(env, 'rt_admin_item_image', { ...a, p_id: optInt(body.id, 1, 2 ** 53), p_image: cleanImage(body.image) }));
     case 'POST item/sold-out': return reply(await rpc(env, 'rt_admin_item_sold_out', { ...a, p_id: optInt(body.id, 1, 2 ** 53), p_sold_out: bool(body.sold_out) === true }));
+    case 'GET broadcasts': return reply({ ...(await rpc(env, 'rt_admin_broadcasts', a)), ready: broadcastReady(env) });
+    case 'POST broadcast': {
+      check(broadcastReady(env), 'whatsapp_not_ready');
+      const message = str(body.message, 600); check(message && message.trim().length >= 5, 'validation_failed');
+      const r = await rpc(env, 'rt_admin_send_broadcast', { ...a, p_message: message.trim() });
+      deps.ctx?.waitUntil?.(processBroadcasts(env).catch(() => console.error('restaurant: broadcast run incomplete')));
+      return reply(r, 201);
+    }
     case 'GET customers': return reply(await rpc(env, 'rt_admin_customers', a));
     case 'GET customers.csv': {
       const rows = await rpc(env, 'rt_admin_customers', a) || [];

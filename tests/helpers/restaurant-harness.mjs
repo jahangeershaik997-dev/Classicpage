@@ -146,6 +146,7 @@ export async function setup(overrides = {}) {
       return Response.json({ messages: [{ id: 'wamid.' + sent.wa.length }] });
     }
     if (url.hostname === 'script.google.com') { sent.sheets.push(body); return Response.json({ ok: true }); }
+    if (url.hostname === 'backend.aisensy.com') { (sent.aisensy ||= []).push(body); return Response.json({ submitted_message_id: 'ais-' + sent.aisensy.length }); }
     throw new Error('Unexpected network call: ' + url.origin);
   };
 

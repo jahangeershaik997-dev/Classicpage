@@ -74,11 +74,22 @@ function drawCustomers() {
     + td('Last order', c.last_order ? new Date(c.last_order).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '')
     + td('Recent bills', (c.bills || []).map(esc).join(', ')) + '</tr>').join('') || '<tr><td colspan="9" class="muted">No customers yet.</td></tr>';
 }
+let bc = null;
+async function loadBroadcasts() {
+  bc = await api('broadcasts');
+  $('bcInfo').innerHTML = bc.ready
+    ? `Goes to <b>${bc.audience}</b> people who agreed to WhatsApp messages. ${bc.sent_today}/3 updates sent today.`
+    : `<b>Not set up yet.</b> ${bc.audience} people are on the list. Sending starts once the AiSensy API key and the update campaign are added.`;
+  $('bcSend').disabled = !bc.ready || bc.sent_today >= 3 || !bc.audience;
+  const td = (l, h) => `<td data-label="${l}"><span>${h}</span></td>`;
+  $('bcRows').innerHTML = bc.items.map(b => '<tr>' + td('Sent on', when(b.created_at)) + td('Message', esc(b.message)) + td('Delivered', b.sent + ' of ' + b.total)
+    + td('Waiting', b.pending) + td('Failed', b.failed) + '</tr>').join('') || '<tr><td colspan="5" class="muted">No updates sent yet.</td></tr>';
+}
 function tab(name) {
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== name);
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
   note('');
-  ({ bills: loadBills, reports: runReport, consents: loadConsents, customers: loadCustomers, settings: loadOffers })[name]?.().catch(e => note(e.message, true));
+  ({ bills: loadBills, reports: runReport, consents: () => Promise.all([loadConsents(), loadBroadcasts()]), customers: loadCustomers, settings: loadOffers })[name]?.().catch(e => note(e.message, true));
 }
 
 const formData = form => Object.fromEntries([...new FormData(form)].filter(([, v]) => !(v instanceof File)).map(([k, v]) => [k, v === 'true' ? true : v === 'false' ? false : v]));
@@ -382,6 +393,14 @@ function wire() {
       note('Offer saved. It now shows on the customer website.'); resetOffer(); await loadOffers(); } catch (e) { note(e.message, true); } };
   $('consentForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
     try { await api('consent', { action: 'grant', ...f }); ev.target.reset(); note('Consent recorded.'); loadConsents(); } catch (e) { note(e.message, true); } };
+  $('bcMsg').oninput = () => { $('bcCount').textContent = $('bcMsg').value.length; };
+  $('bcForm').onsubmit = async ev => { ev.preventDefault(); const m = $('bcMsg').value.trim();
+    if (!bc?.ready) return note('WhatsApp updates are not set up yet.', true);
+    if (!confirm(`Send this update to ${bc.audience} people on WhatsApp?\n\n"${m}"`)) return;
+    $('bcSend').disabled = true;
+    try { const r = await api('broadcast', { message: m }); $('bcMsg').value = ''; $('bcCount').textContent = 0;
+      note(`Sending to ${r.total} people. Refresh this tab in a minute to see delivery.`); } catch (e) { note(e.message, true); }
+    loadBroadcasts().catch(() => {}); };
   $('bulkConsent').onsubmit = async ev => { ev.preventDefault();
     const nums = [...new Set($('bulkNums').value.split(/[\n,;]+/).map(x => x.replace(/\D/g, '')).filter(Boolean)
       .map(x => x.length === 10 ? '91' + x : x.length === 11 && x[0] === '0' ? '91' + x.slice(1) : x))];

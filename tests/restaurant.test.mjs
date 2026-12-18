@@ -495,3 +495,23 @@ t('customer list groups paid bills by mobile, newest first, owner only', async (
   assert.equal((await h.adminCall('coupons.csv')).code, 200);
   assert.equal((await h.adminCall('customers', undefined, 'GET', 'stranger-token')).code >= 400, true);
 });
+
+t('whatsapp updates: only to consented customers, 3 per day, needs AiSensy update campaign', async () => {
+  const h = await setup();
+  for (const n of ['919876543210', '919123456789', '918888888888']) await sql(`insert into restaurant.consents(channel, recipient, role, granted_at, source) values ('whatsapp',$1,'customer',now(),'group')`, [n]);
+  await sql(`update restaurant.consents set revoked_at = now() where recipient = '918888888888'`);
+  assert.equal((await h.adminCall('broadcast', { message: 'Sankranti offer today!' })).error, 'whatsapp_not_ready');
+  h.env.AISENSY_API_KEY = 'test-aisensy-key-0123456789abcdef'; h.env.AISENSY_CAMPAIGN = 'teahut_receipt_api'; h.env.AISENSY_UPDATE_CAMPAIGN = 'teahut_update_api';
+  const info = await h.adminCall('broadcasts'); assert.equal(info.audience, 2); assert.equal(info.ready, true);
+  assert.equal((await h.adminCall('broadcast', { message: 'hi' })).code, 400);
+  const r = await h.adminCall('broadcast', { message: 'Sankranti offer today!' }); assert.equal(r.code, 201); assert.equal(r.total, 2);
+  await sql(`update restaurant.consents set revoked_at = now() where recipient = '919123456789'`); // STOP before sending
+  await h.settle();
+  const sends = await sql(`select recipient, status from restaurant.broadcast_sends order by recipient`);
+  assert.deepEqual(sends.rows.map(x => [x.recipient, x.status]), [['919123456789', 'skipped'], ['919876543210', 'sent']]);
+  assert.equal(h.sent.aisensy.length, 1); assert.equal(h.sent.aisensy[0].campaignName, 'teahut_update_api');
+  assert.deepEqual(h.sent.aisensy[0].templateParams, ['there', 'Sankranti offer today!']);
+  await h.adminCall('broadcast', { message: 'second update' }); await h.adminCall('broadcast', { message: 'third update' });
+  assert.equal((await h.adminCall('broadcast', { message: 'fourth update' })).error, 'broadcast_limit');
+  const list = await h.adminCall('broadcasts'); assert.equal(list.sent_today, 3); assert.equal(list.items.at(-1).sent, 1);
+});

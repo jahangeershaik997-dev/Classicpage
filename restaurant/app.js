@@ -1,7 +1,7 @@
 import { check, errorReply, fail, parseJson, readBody, reply } from './lib/http.js';
 import { aisensyConfigured, checkHost, checkJson, checkOrigin, paymentMode, rateLimit, requireDbConfig, requirePaymentConfig } from './lib/config.js';
 import { createOrder, placeOrder, readBill, readMenu, reconcile, verifyPayment, webhook } from './lib/payments.js';
-import { processOutbox } from './lib/notify.js';
+import { processOutbox, processBroadcasts } from './lib/notify.js';
 import { whatsappWebhook } from './lib/whatsapp.js';
 import { admin } from './lib/admin.js';
 import { rpc } from './lib/db.js';
@@ -79,6 +79,7 @@ export function createApp(deps) {
       const d = { ...deps, ctx, kick: () => {} };
       try { await reconcile(env, ctx, d); } catch { console.error('restaurant: reconcile run incomplete'); }
       try { await processOutbox(env, deps, 20); } catch { console.error('restaurant: outbox run incomplete'); }
+      try { await processBroadcasts(env); } catch { console.error('restaurant: broadcast run incomplete'); }
       try { await dailySummary(env, deps); } catch { console.error('restaurant: daily summary incomplete'); }
     }
   };

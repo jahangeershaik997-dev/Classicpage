@@ -90,3 +90,31 @@ async function sendAisensy(env, n) {
   if (!response.ok) return { status: 'failed', error: ('AiSensy HTTP ' + response.status + ' ' + (body?.errorMessage || body?.message || '')).trim().slice(0, 120) };
   return { status: 'sent', providerId: typeof body?.submitted_message_id === 'string' ? body.submitted_message_id.slice(0, 200) : null };
 }
+
+// WhatsApp updates (broadcast) through the AiSensy API campaign AISENSY_UPDATE_CAMPAIGN: {{1}} name, {{2}} message.
+export const broadcastReady = env => aisensyConfigured(env) && /^[\w-]{1,100}$/.test(env.AISENSY_UPDATE_CAMPAIGN || '');
+export async function processBroadcasts(env, limit = 40) {
+  if (!broadcastReady(env)) return {};
+  const rows = await rpc(env, 'rt_claim_broadcast', { p_limit: limit });
+  const summary = {};
+  for (const n of rows || []) {
+    let status, error = null, providerId = null;
+    try {
+      if (!n.consented) { status = 'skipped'; error = 'Consent withdrawn'; }
+      else {
+        const one = v => String(v ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').slice(0, 900) || '-';
+        const params = [one(n.name || 'there'), one(n.message)];
+        const response = await timedFetch('https://backend.aisensy.com/campaign/t1/api/v2', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ apiKey: env.AISENSY_API_KEY, campaignName: env.AISENSY_UPDATE_CAMPAIGN, destination: '+' + n.recipient,
+            userName: params[0], templateParams: params, source: 'teahut-update' }) }, SEND_TIMEOUT_MS, 'provider_unavailable');
+        const body = await response.json().catch(() => null);
+        if (response.ok) { status = 'sent'; providerId = typeof body?.submitted_message_id === 'string' ? body.submitted_message_id : null; }
+        else { status = 'failed'; error = ('AiSensy HTTP ' + response.status + ' ' + (body?.errorMessage || body?.message || '')).trim().slice(0, 120); }
+      }
+    } catch { status = 'failed'; error = 'send error'; }
+    await rpc(env, 'rt_finish_broadcast', { p_id: n.id, p_status: status, p_error: error, p_provider_id: providerId });
+    summary[status] = (summary[status] || 0) + 1;
+  }
+  return summary;
+}
