@@ -34,7 +34,7 @@ export const MESSAGES = {
 };
 
 export class AppError extends Error {
-  constructor(code, status = 400) { super(code); this.code = code; this.status = status; }
+  constructor(code, status = 400, detail) { super(code); this.code = code; this.status = status; this.detail = detail; }
 }
 export const fail = (code, status) => { throw new AppError(code, status); };
 export const check = (ok, code = 'bad_request', status = 400) => { if (!ok) fail(code, status); };
@@ -52,7 +52,7 @@ export function reply(data, status = 200, extra = {}) {
 
 export function errorReply(e) {
   if (e instanceof AppError) {
-    return reply({ error: e.code, message: MESSAGES[e.code] || MESSAGES.bad_request }, e.status);
+    return reply({ error: e.code, message: e.detail || MESSAGES[e.code] || MESSAGES.bad_request }, e.status);
   }
   if (e instanceof SyntaxError) return reply({ error: 'bad_request', message: MESSAGES.bad_request }, 400);
   // Never log the error object: it could include provider responses. Log a fixed category only.
