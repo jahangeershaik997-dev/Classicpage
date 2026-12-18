@@ -16,6 +16,7 @@ No passwords or keys are stored in this file or in the repository.
 | CRM `/admin` | Sign in with email + 6-digit PIN (Forgot PIN? emails a reset link). Tabs: New bill, Bills (CSV), Reports, Menu (photos, sold out), Taxes & discounts, Restaurant (all site settings + Festival offers), WhatsApp consent |
 | Coupons | 1 coupon per item on paid bills of ₹450 or more (amount editable), only on days an active offer runs (or always if no offers exist). Series letter and count set in the CRM (A1…A10000, then B…). Coupon list download |
 | Google Sheet | Paid orders and refunds go to the owner's sheet: Orders, Customers (with phone/email), Coupons, Refunds, Daily, Items, charts. Script: `restaurant/sheets/TeaHutOrders.gs`. Verified working with order CP-17 |
+| Cash payments | CRM New bill → **Paid in cash** (optional name/phone/email, cash received → change). No customer pay link or invoice; receipt in CRM. Coupons, owner email and Google Sheet as usual. Cash/Online shown in Bills, CSV, Reports, sheet (Paid by column, Daily Cash/Online) and daily email. Online customers can only pay online |
 | Daily sales email | Optional, switched on in CRM; sent after 9:30 PM IST (needs working email) |
 
 ### Where things run
@@ -38,9 +39,10 @@ Vars: RAZORPAY_MODE=test, ALLOWED_HOSTS=classicpage.in, NOTIFICATIONS=enabled, O
 5. **Security clean-up** (values were pasted in chat): rotate the Razorpay test secret; revoke the Supabase access token that was pasted; change the Sheets SECRET (Apps Script → Project Settings → Script Properties, and the same value in Cloudflare); change production worker plain-text SMTP_PASSWORD / TURNSTILE_SECRET_KEY to secret type.
 6. **Housekeeping**: delete unused worker `classicpage-restaurant-test`; sync repo `worker.js` with the live `classicpage` worker; decide whether to merge `feat/restaurant-razorpay-test` into `main`.
 7. **Small gaps**: `/order,` and `/teahut.` (links copied with punctuation) 404 because the main worker's forwarding regex does not trim them; Supabase auth `site_url` is still localhost (reset links use the allow-listed `/admin` redirect).
-8. **Optional next**: Pending-orders tab in the sheet; copy past paid orders into the sheet; WhatsApp notifications.
+8. **Google Sheet script update**: re-paste `restaurant/sheets/TeaHutOrders.gs`, run `setup` again, then Deploy → Manage deployments → Edit → New version (adds Paid by and Cash/Online columns).
+9. **Optional next**: Pending-orders tab in the sheet; copy past paid orders into the sheet; WhatsApp notifications.
 
 ## Deploy notes
 - Restaurant worker: `npx wrangler deploy -c wrangler.restaurant.toml` (build step bundles `restaurant/public/*`).
 - Database change: add a new file in `restaurant/migrations/` and run it on the Supabase project (SQL editor). Supabase rejects UPDATE without WHERE through the API: always add `where id` for the single settings row.
-- Tests: `node --test tests/restaurant.test.mjs` (needs local PostgreSQL on port 54329; 26 tests pass).
+- Tests: `node --test tests/restaurant.test.mjs` (needs local PostgreSQL on port 54329; 27 tests pass).
