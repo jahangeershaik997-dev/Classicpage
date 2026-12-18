@@ -45,16 +45,18 @@ async function sendWhatsApp(env, n) {
   return { status: 'accepted', providerId: typeof id === 'string' ? id.slice(0, 200) : null };
 }
 
-// Separate TEST spreadsheet via its own Apps Script deployment. No customer contact data is sent.
+// Owner's order-tracking Google Sheet (restaurant/sheets/TeaHutOrders.gs) via its own Apps Script deployment.
 async function sendSheets(env, n) {
   if (!sheetsConfigured(env)) return { status: 'skipped', error: 'Sheets not configured' };
   const b = n.bill;
   const payload = {
-    secret: env.RESTAURANT_SHEETS_WEBHOOK_SECRET, type: 'restaurant_test', kind: n.kind,
+    secret: env.RESTAURANT_SHEETS_WEBHOOK_SECRET, type: 'teahut_order', kind: n.kind,
     key: n.kind + ':' + (n.refund_id || n.payment_id || b.number),
     bill: { number: b.number, created_at: b.created_at, paid_at: b.paid_at, subtotal: b.subtotal, discount: b.discount,
       tax: b.tax, amount: b.amount_paise, refunded: b.refunded_paise, currency: b.currency, status: b.status,
       payment_id: b.payment, tax_lines: b.tax_lines },
+    customer: { name: b.customer_name || '', phone: n.sheet?.customer_phone || '', email: n.sheet?.customer_email || '', source: n.sheet?.source || b.source || '' },
+    coupons: n.sheet?.coupons || [],
     items: (b.items || []).map(i => ({ name: i.name, category: i.category, qty: i.qty, unit: i.unit, amount: i.amount })),
     refund: n.refund_id ? { id: n.refund_id, amount: n.refund_amount } : null,
     payment_id: n.payment_id || null
