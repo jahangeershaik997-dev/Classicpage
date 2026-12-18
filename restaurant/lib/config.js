@@ -5,14 +5,16 @@ export const PROVIDER_TIMEOUT_MS = 10000;
 export const DB_TIMEOUT_MS = 8000;
 export const SEND_TIMEOUT_MS = 15000;
 
-// The sandbox refuses to run unless every payment setting is test-only and complete.
+// RAZORPAY_MODE ("test" or "live") must match the key: a test key can never run as live, or the reverse.
+export const paymentMode = env => env.RAZORPAY_MODE === 'live' ? 'live' : 'test';
+
 export function requirePaymentConfig(env) {
-  const ok = env.RAZORPAY_MODE === 'test' &&
-    /^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || '') &&
+  const mode = env.RAZORPAY_MODE;
+  const ok = (mode === 'test' || mode === 'live') &&
+    new RegExp('^rzp_' + mode + '_[A-Za-z0-9]+$').test(env.RAZORPAY_KEY_ID || '') &&
     typeof env.RAZORPAY_KEY_SECRET === 'string' && env.RAZORPAY_KEY_SECRET.length >= 8 &&
     typeof env.RAZORPAY_WEBHOOK_SECRET === 'string' && env.RAZORPAY_WEBHOOK_SECRET.length >= 8 &&
     env.RAZORPAY_KEY_SECRET !== env.RAZORPAY_WEBHOOK_SECRET &&
-    !/live/i.test(env.RAZORPAY_KEY_ID) &&
     requireDbConfig(env, false);
   if (!ok) fail('not_configured', 503);
 }

@@ -1,5 +1,5 @@
 import { check, errorReply, fail, parseJson, readBody, reply } from './lib/http.js';
-import { checkHost, checkJson, checkOrigin, rateLimit, requireDbConfig, requirePaymentConfig } from './lib/config.js';
+import { checkHost, checkJson, checkOrigin, paymentMode, rateLimit, requireDbConfig, requirePaymentConfig } from './lib/config.js';
 import { createOrder, readBill, reconcile, verifyPayment, webhook } from './lib/payments.js';
 import { processOutbox } from './lib/notify.js';
 import { whatsappWebhook } from './lib/whatsapp.js';
@@ -19,7 +19,7 @@ export function createApp(deps) {
         const route = url.pathname;
         if (route === '/api/restaurant/config') {
           requireDbConfig(env);
-          return reply({ supabase_url: env.RESTAURANT_TEST_DB_URL, publishable_key: env.RESTAURANT_TEST_DB_PUBLISHABLE_KEY || null, mode: 'test' });
+          return reply({ supabase_url: env.RESTAURANT_TEST_DB_URL, publishable_key: env.RESTAURANT_TEST_DB_PUBLISHABLE_KEY || null, mode: paymentMode(env) });
         }
         if (route === '/api/whatsapp/webhook') {
           requireDbConfig(env);

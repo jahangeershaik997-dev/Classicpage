@@ -1,3 +1,4 @@
+import { paymentMode } from './config.js';
 import { timedFetch } from './http.js';
 import { SEND_TIMEOUT_MS, stillAllowed, whatsappConfigured, sheetsConfigured } from './config.js';
 import { rpc } from './db.js';
@@ -13,6 +14,7 @@ export async function processOutbox(env, deps, limit = 5) {
     try {
       if (!stillAllowed(env, n)) { status = 'skipped'; error = 'Channel disabled or recipient not allowlisted'; }
       else if (n.channel === 'email') {
+        n.live = paymentMode(env) === 'live';
         const result = await deps.sendMail(env, { to: n.recipient, subject: subject(n), text: receiptText(n), html: receiptHtml(n) });
         status = result === 'accepted' ? 'sent' : 'failed'; if (status === 'failed') error = String(result).slice(0, 60);
       } else if (n.channel === 'whatsapp') {
@@ -36,7 +38,7 @@ async function sendWhatsApp(env, n) {
     headers: { Authorization: 'Bearer ' + env.WA_TOKEN, 'Content-Type': 'application/json' },
     body: JSON.stringify({ messaging_product: 'whatsapp', to: n.recipient, type: 'template',
       template: { name: template, language: { code: env.WA_LANGUAGE },
-        components: [{ type: 'body', parameters: whatsappParams(n).map(text => ({ type: 'text', text: String(text) })) }] } })
+        components: [{ type: 'body', parameters: whatsappParams({ ...n, live: paymentMode(env) === 'live' }).map(text => ({ type: 'text', text: String(text) })) }] } })
   }, SEND_TIMEOUT_MS, 'provider_unavailable');
   if (!response.ok) return { status: 'failed', error: 'WhatsApp HTTP ' + response.status };
   const id = (await response.json().catch(() => null))?.messages?.[0]?.id;

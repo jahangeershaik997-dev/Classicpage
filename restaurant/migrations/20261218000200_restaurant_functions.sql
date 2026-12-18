@@ -29,7 +29,7 @@ $$;
 create function restaurant._bill_json(b restaurant.bills, p_admin boolean) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object(
-    'number', 'TEST-' || b.bill_no,
+    'number', 'CP-' || b.bill_no,
     'bill_no', b.bill_no,
     'created_at', b.created_at,
     'expires_at', b.expires_at,
@@ -617,7 +617,7 @@ begin
       and (p->>'to' is null or b.created_at < ((p->>'to')::date + 1)::timestamp at time zone 'Asia/Kolkata')
   ), g as (select * from f where p->>'status' is null or f.st = p->>'status')
   select jsonb_build_object('total', (select count(*) from g), 'rows', coalesce((
-    select jsonb_agg(jsonb_build_object('id', x.id, 'bill_no', x.bill_no, 'number', 'TEST-' || x.bill_no,
+    select jsonb_agg(jsonb_build_object('id', x.id, 'bill_no', x.bill_no, 'number', 'CP-' || x.bill_no,
       'status', x.st, 'amount_paise', x.amount_paise, 'refunded_paise', x.refunded_paise, 'created_at', x.created_at,
       'paid_at', x.paid_at, 'expires_at', x.expires_at, 'payment_id', x.payment_id, 'table_label', x.table_label,
       'needs_attention', x.needs_attention,

@@ -1,7 +1,7 @@
-// Customer checkout for a private restaurant bill link (/restaurant#<token>). TEST MODE ONLY.
+// Customer checkout for a private restaurant bill link (/restaurant#<token>). Test or live, as the Worker reports.
 const el = id => document.getElementById(id);
 const pay = el('pay'), refresh = el('refresh');
-const LABEL = 'TEST — NO REAL PAYMENT';
+let LABEL = 'TEST — NO REAL PAYMENT', live = false;
 const token = location.hash.slice(1).toLowerCase();
 const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((n || 0) / 100);
 const when = d => d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
@@ -63,7 +63,7 @@ function show(b) {
   el('details').hidden = false;
   const paid = ['paid', 'partially_refunded', 'refunded'].includes(b.status);
   pay.hidden = !b.payable || paid;
-  pay.textContent = 'Pay ' + money(b.amount_paise) + ' · Test mode';
+  pay.textContent = 'Pay ' + money(b.amount_paise) + (live ? '' : ' · Test mode');
   refresh.hidden = paid || ['expired', 'revoked'].includes(b.status);
   el('print').hidden = el('download').hidden = !paid;
   const [text, tone] = statusText(b);
@@ -102,8 +102,8 @@ function receiptHtml(b) {
   const line = (k, v) => `<tr><td>${esc(k)}</td><td style="text-align:right">${esc(v)}</td></tr>`;
   return `<!doctype html><meta charset="utf-8"><title>Receipt ${esc(b.number)}</title>
 <body style="font-family:Arial,sans-serif;max-width:520px;margin:24px auto;color:#111">
-<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p>
-<h2 style="margin:0">${esc(r.name || 'Restaurant (test sandbox)')}</h2><p>${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}</p>
+${LABEL ? `<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p>` : ''}
+<h2 style="margin:0">${esc(r.name || 'Classic Page')}</h2><p>${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}</p>
 <p>Bill ${esc(b.number)}<br>Issued ${esc(when(b.created_at))}<br>Paid ${esc(when(b.paid_at))}<br>Test payment ${esc(b.payment)}</p>
 <table style="width:100%;border-collapse:collapse">${(b.items || []).map(i => line(i.qty + ' × ' + i.name + ' @ ' + money(i.unit), money(i.amount))).join('')}
 ${line('Subtotal', money(b.subtotal))}${b.discount ? line('Discount' + (b.discount_name ? ' · ' + b.discount_name : ''), '-' + money(b.discount)) : ''}
@@ -111,7 +111,7 @@ ${(b.tax_lines || []).map(t => line(`${t.name} ${(t.rate_bp / 100).toFixed(2)}%$
 <tr><td><b>Total paid</b></td><td style="text-align:right"><b>${esc(money(b.amount_paise))}</b></td></tr>
 ${b.refunded_paise ? line('Refunded', money(b.refunded_paise)) : ''}</table>
 <p>${esc([r.support_email, r.phone].filter(Boolean).join(' · '))}</p><p>${esc(r.footer || '')}</p>
-<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p></body>`;
+${LABEL ? `<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p>` : ''}</body>`;
 }
 
 refresh.onclick = load;
@@ -120,7 +120,7 @@ el('download').onclick = () => {
   if (!bill) return;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([receiptHtml(bill)], { type: 'text/html' }));
-  a.download = 'TEST-receipt-' + bill.number + '.html';
+  a.download = 'receipt-' + bill.number + '.html';
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 };
@@ -134,10 +134,10 @@ pay.onclick = async () => {
     await loadSDK();
     const b = await api('razorpay/create-order');
     if (!b.order) { show(b); unlock(); return; }
-    message('Opening the Razorpay test checkout…');
+    message(live ? 'Opening Razorpay checkout…' : 'Opening the Razorpay test checkout…');
     const widget = new window.Razorpay({
       key: b.key, order_id: b.order, amount: b.amount_paise, currency: 'INR',
-      name: (b.restaurant && b.restaurant.name) || 'Restaurant (test)', description: LABEL + ' · Bill ' + b.number,
+      name: (b.restaurant && b.restaurant.name) || 'Classic Page', description: (LABEL ? LABEL + ' · ' : '') + 'Bill ' + b.number,
       theme: { color: '#b78b40' }, retry: { enabled: false },
       modal: { ondismiss() { if (settled) return; message('Payment window closed. No payment was taken unless you completed it. Tap "Check payment status" before trying again.'); unlock(); } },
       handler: async result => {
@@ -162,4 +162,15 @@ pay.onclick = async () => {
 };
 
 if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(token)) message('Please open the private bill link you received from the restaurant.', 'bad');
-else load();
+else modeThenLoad();
+
+// Live mode removes every test label; until the Worker confirms it, the page keeps them.
+async function modeThenLoad() {
+  try { live = (await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json()).mode === 'live'; } catch {}
+  if (live) {
+    LABEL = '';
+    document.querySelectorAll('.testonly').forEach(e => e.remove());
+    document.querySelectorAll('.liveonly').forEach(e => { e.hidden = false; });
+  }
+  load();
+}

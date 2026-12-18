@@ -19,7 +19,7 @@ async function call(env, method, path, body) {
 export async function createOrder(env, bill) {
   const order = await call(env, 'POST', 'orders', {
     amount: bill.amount_paise, currency: 'INR', receipt: bill.id,
-    notes: { restaurant_test_bill: bill.id, purpose: 'restaurant food and beverage bill (TEST)' },
+    notes: { restaurant_bill: bill.id, purpose: 'restaurant food bill' },
     partial_payment: false
   });
   check(order && /^order_[A-Za-z0-9]+$/.test(order.id) && order.amount === bill.amount_paise &&

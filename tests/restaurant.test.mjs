@@ -32,7 +32,7 @@ t('rice bowl pricing: INR 450 tax-inclusive, automatic 10% from three bowls (mix
   assert.equal(view.tax_inclusive, true); assert.equal(view.discount_name, '10% off on 3 or more bowls');
   assert.deepEqual(view.items.map(i => [i.name, i.unit, i.qty]), [['Chicken Rice Bowl', 45000, 1], ['Paneer Rice Bowl', 45000, 1], ['Veg Rice Bowl', 45000, 1]]);
   assert.deepEqual(view.tax_lines.map(x => [x.code, x.amount]), [['CGST', 2893], ['SGST', 2893]]);
-  assert.equal(view.restaurant.name, 'Sandbox Kitchen'); assert.match(view.number, /^TEST-\d+$/);
+  assert.equal(view.restaurant.name, 'Sandbox Kitchen'); assert.match(view.number, /^CP-\d+$/);
   assert.equal(view.token_hash, undefined); assert.equal(view.id, undefined);
   const order = await h.customer('razorpay/create-order', b.token, { amount: 1, amount_paise: 1, currency: 'USD' });
   assert.equal(h.rz.orders.get(order.order).amount, 121500);
@@ -311,7 +311,7 @@ t('owner CRM: menu, taxes, discounts, settings, bills, search/filter, report, CS
   await h.issue();
   assert.equal((await h.adminCall('bills?status=paid')).total, 1);
   assert.equal((await h.adminCall('bills?status=open')).total, 1);
-  assert.equal((await h.adminCall('bills?q=TEST-1')).rows[0].bill_no, 1);
+  assert.equal((await h.adminCall('bills?q=CP-1')).rows[0].bill_no, 1);
   assert.equal((await h.adminCall('catalog')).items.filter(i => i.active).map(i => i.name).sort().join(),
     'Chicken Rice Bowl,Paneer Rice Bowl,Veg Rice Bowl'); // no juices, tea, dosa or idli
   const today = new Date().toISOString().slice(0, 10);
@@ -320,7 +320,7 @@ t('owner CRM: menu, taxes, discounts, settings, bills, search/filter, report, CS
   assert.equal(detail.payments.length, 1); assert.ok(detail.events.length >= 2);
   for (const bucket of ['day', 'week', 'month']) assert.equal((await h.adminCall('report?bucket=' + bucket)).rows[0].gross_paise, 45000);
   const csv = await h.adminCall('export.csv');
-  assert.match(csv.text, /"'=HYPERLINK/); assert.match(csv.text, /TEST — NO REAL PAYMENT/);
+  assert.match(csv.text, /"'=HYPERLINK/); assert.doesNotMatch(csv.text, /TEST/);
   const re = await h.adminCall('bill/reissue', { id: (await sql(`select id from restaurant.bills where state='open'`)).rows[0].id });
   assert.match(re.token, /^[0-9a-f-]{36}$/);
 });

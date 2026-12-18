@@ -1,7 +1,8 @@
-// Restaurant owner CRM (sandbox). Auth: Supabase Auth of the restaurant TEST project; every API call is
+// Restaurant owner CRM. Auth: Supabase Auth of the restaurant database project; every API call is
 // authorised server-side by the Worker and again by the database functions.
 const $ = id => document.getElementById(id);
 const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((n || 0) / 100);
+let LABEL = 'TEST — NO REAL PAYMENT';
 const when = d => d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const KEY = 'cp-restaurant-session';
@@ -90,7 +91,7 @@ function drawQr(text) {
 
 function showIssued(r) {
   $('issued').hidden = false;
-  $('issuedNo').textContent = 'Bill TEST-' + r.bill_no;
+  $('issuedNo').textContent = 'Bill CP-' + r.bill_no;
   $('issuedAmt').textContent = (r.amount_paise ? money(r.amount_paise) + ' · ' : '') + 'link valid until ' + when(r.expires_at);
   $('issuedLink').value = r.link;
   drawQr(r.link);
@@ -145,15 +146,15 @@ async function openBill(id) {
 }
 
 function receiptDownload(b) {
-  const lines = ['TEST — NO REAL PAYMENT', b.restaurant?.name || 'Restaurant (test)', 'Bill ' + b.number + ' · ' + when(b.created_at), '',
+  const lines = [LABEL, b.restaurant?.name || 'Classic Page', 'Bill ' + b.number + ' · ' + when(b.created_at), '',
     ...b.items.map(i => `${i.qty} × ${i.name} @ ${money(i.unit)} = ${money(i.amount)}`), '', 'Subtotal ' + money(b.subtotal),
     ...(b.discount ? ['Discount (' + b.discount_name + ') -' + money(b.discount)] : []),
     ...b.tax_lines.map(t => `${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''} ${money(t.amount)}`),
-    'Total ' + money(b.amount_paise), b.payment_id ? 'Test payment ' + b.payment_id : 'Unpaid', b.refunded_paise ? 'Refunded ' + money(b.refunded_paise) : '',
-    '', 'TEST — NO REAL PAYMENT'];
+    'Total ' + money(b.amount_paise), b.payment_id ? (LABEL ? 'Test payment ' : 'Payment ') + b.payment_id : 'Unpaid', b.refunded_paise ? 'Refunded ' + money(b.refunded_paise) : '',
+    '', LABEL].filter((v, i, all) => v || (i > 0 && i < all.length - 1));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/plain' }));
-  a.download = 'TEST-receipt-' + b.number + '.txt'; document.body.append(a); a.click(); a.remove();
+  a.download = 'receipt-' + b.number + '.txt'; document.body.append(a); a.click(); a.remove();
 }
 
 async function runReport() {
@@ -181,14 +182,14 @@ function wire() {
   $('issue').onclick = issue;
   $('copyLink').onclick = () => navigator.clipboard?.writeText($('issuedLink').value).then(() => note('Link copied.'));
   $('printQr').onclick = () => { const w = window.open('', '_blank', 'noopener=no'); if (!w) return;
-    w.document.write(`<title>${esc($('issuedNo').textContent)}</title><p style="font:bold 18px Arial;text-align:center">${esc($('issuedNo').textContent)}<br>TEST — NO REAL PAYMENT</p><img style="display:block;margin:auto;width:300px" src="${$('qr').toDataURL()}">`);
+    w.document.write(`<title>${esc($('issuedNo').textContent)}</title><p style="font:bold 18px Arial;text-align:center">${esc($('issuedNo').textContent)}${LABEL ? '<br>' + LABEL : ''}</p><img style="display:block;margin:auto;width:300px" src="${$('qr').toDataURL()}">`);
     w.document.close(); w.print(); };
   $('search').onclick = () => { offset = 0; loadBills().catch(e => note(e.message, true)); };
   $('prev').onclick = () => { offset = Math.max(0, offset - PAGE); loadBills().catch(e => note(e.message, true)); };
   $('next').onclick = () => { offset += PAGE; loadBills().catch(e => note(e.message, true)); };
   $('csv').onclick = async () => {
     try { const r = await api('export.csv?' + filterQuery(), undefined, 'GET', true);
-      const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'restaurant-test-bills.csv';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'restaurant-bills.csv';
       document.body.append(a); a.click(); a.remove(); } catch (e) { note(e.message, true); } };
   $('runReport').onclick = () => runReport().catch(e => note(e.message, true));
   $('closeDetail').onclick = () => $('detail').close();
@@ -243,6 +244,7 @@ async function start() {
 (async () => {
   wire();
   try { cfg = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json(); } catch {}
+  if (cfg?.mode === 'live') { LABEL = ''; document.querySelectorAll('.testonly').forEach(e => e.remove()); }
   if (!cfg?.publishable_key) { $('login').hidden = false; $('loginMsg').textContent = 'The sandbox is not configured yet (missing RESTAURANT_TEST_DB_PUBLISHABLE_KEY).'; return; }
   if (session) start(); else $('login').hidden = false;
 })();
