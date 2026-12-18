@@ -19,6 +19,7 @@ ALLOWED_HOSTS = "classicpage.in"
 TEST_NOTIFICATIONS = "disabled"
 # Email each paid order's invoice to the customer (the email they gave) and to the owner mailbox.
 NOTIFICATIONS = "enabled"
+AISENSY_CAMPAIGN = "teahut_receipt_api"  # AiSensy API campaign; key is the secret AISENSY_API_KEY
 OWNER_EMAIL = "sheshu@classicpage.in"
 SMTP_USERNAME = "sheshu@classicpage.in"
 # Set as plain vars in the dashboard (not secret) when ready:

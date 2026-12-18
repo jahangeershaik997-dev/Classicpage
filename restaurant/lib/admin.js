@@ -122,7 +122,7 @@ export async function admin(env, request, url, data, deps) {
         lines: body.lines.map(l => ({ item_id: int(l?.item_id, 1, 2 ** 31), qty: int(l?.qty, 1, 99) })),
         discount_id: optInt(body.discount_id, 1, 2 ** 31), table_label: str(body.table_label, 40), note: str(body.note, 200),
         customer_name: str(body.customer_name, 80), customer_phone: str(body.customer_phone, 20), customer_email: str(body.customer_email, 160),
-        cash_received_paise: optInt(body.cash_received_paise, 0, 100000000) }, p_notify: notificationCandidates(env) }), 201);
+        cash_received_paise: optInt(body.cash_received_paise, 0, 100000000), whatsapp_consent: body.whatsapp_consent === true }, p_notify: notificationCandidates(env) }), 201);
     }
     case 'GET bills': {
       const f = filters(url.searchParams);

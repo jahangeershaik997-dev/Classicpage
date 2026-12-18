@@ -77,6 +77,7 @@ export function notificationCandidates(env) {
       }
     }
   }
+  if (env.NOTIFICATIONS === 'enabled' && aisensyConfigured(env)) out.push({ channel: 'whatsapp', role: 'customer', recipient: '@customer_whatsapp' });
   if (sheetsConfigured(env)) out.push({ channel: 'sheets', role: 'report', recipient: 'restaurant-test-sheet' });
   return out;
 }
@@ -85,6 +86,8 @@ export function notificationCandidates(env) {
 export function stillAllowed(env, n) {
   if (n.channel === 'email' && n.role === 'customer' && env.NOTIFICATIONS === 'enabled' && emailConfigured(env) &&
       validEmail(n.recipient)) return true; // resolved in the database from the bill's own customer email
+  if (n.channel === 'whatsapp' && n.role === 'customer' && env.NOTIFICATIONS === 'enabled' && aisensyConfigured(env) &&
+      /^91[6-9]\d{9}$/.test(n.recipient)) return true; // the bill's own customer mobile, with recorded consent
   return notificationCandidates(env).some(c => c.channel === n.channel && c.role === n.role && c.recipient === n.recipient);
 }
 
@@ -99,3 +102,8 @@ export function sheetsConfigured(env) {
 }
 
 export const emailConfigured = env => validEmail(String(env.SMTP_USERNAME || '')) && typeof env.SMTP_PASSWORD === 'string' && env.SMTP_PASSWORD.length > 0;
+
+// WhatsApp receipts through AiSensy: API key (secret) + the API campaign linked to the approved template.
+export function aisensyConfigured(env) {
+  return typeof env.AISENSY_API_KEY === 'string' && env.AISENSY_API_KEY.length >= 20 && /^[\w-]{1,100}$/.test(env.AISENSY_CAMPAIGN || '');
+}

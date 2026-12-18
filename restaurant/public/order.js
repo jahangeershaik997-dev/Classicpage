@@ -81,7 +81,7 @@ el('form').onsubmit = async e => {
   busy = true; preview(); message('Preparing your order…');
   try {
     const lines = [...qty].filter(([, q]) => q > 0).map(([sku, q]) => ({ sku, qty: q }));
-    const r = await post('order', { lines, name, phone, email });
+    const r = await post('order', { lines, name, phone, email, whatsapp: el('wa').checked });
     location.href = '/teahut?pay#' + r.token;
   } catch (err) { busy = false; preview(); message(err.message, 'bad'); }
 };
@@ -89,6 +89,7 @@ el('form').onsubmit = async e => {
 (async () => {
   try {
     const cfg = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json().catch(() => ({}));
+    if (cfg.whatsapp) el('waBox').hidden = false;
     if (cfg.mode === 'live') { document.querySelectorAll('.testonly').forEach(e => e.remove()); document.querySelectorAll('.liveonly').forEach(e => { e.hidden = false; }); }
     menu = await post('menu', {});
     showOffer(menu.restaurant, menu.offers || []); pageText(menu.restaurant || {}, 'order');

@@ -21,7 +21,7 @@ export async function placeOrder(env, data) {
     .filter(l => Number.isInteger(l.qty) && l.qty > 0) : [];
   check(lines.length > 0 && lines.every(l => l.qty <= 50), 'invalid_item_or_quantity', 400);
   const str = v => typeof v === 'string' ? v.trim().slice(0, 160) : '';
-  const r = await rpc(env, 'rt_public_order', { p: { lines, name: str(data.name), phone: str(data.phone), email: str(data.email) } });
+  const r = await rpc(env, 'rt_public_order', { p: { lines, name: str(data.name), phone: str(data.phone), email: str(data.email), whatsapp: data.whatsapp === true } });
   return reply({ token: r.token, amount_paise: r.amount_paise }, 201);
 }
 

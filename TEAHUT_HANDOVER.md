@@ -46,3 +46,10 @@ Vars: RAZORPAY_MODE=test, ALLOWED_HOSTS=classicpage.in, NOTIFICATIONS=enabled, O
 - Restaurant worker: `npx wrangler deploy -c wrangler.restaurant.toml` (build step bundles `restaurant/public/*`).
 - Database change: add a new file in `restaurant/migrations/` and run it on the Supabase project (SQL editor). Supabase rejects UPDATE without WHERE through the API: always add `where id` for the single settings row.
 - Tests: `node --test tests/restaurant.test.mjs` (needs local PostgreSQL on port 54329; 27 tests pass).
+
+## WhatsApp receipts (AiSensy)
+- Cash bills: tick "Customer agreed to get the receipt on WhatsApp" in the CRM cash box (needs mobile). Online orders: customer ticks "Send my receipt and coupon numbers on WhatsApp".
+- Only sent with recorded consent (restaurant.consents), to 91 + the bill's mobile. Migration 20261218001700 (applied).
+- Needs in AiSensy: Utility template `teahut_receipt` with {{1}} name, {{2}} bill no, {{3}} items, {{4}} total, {{5}} coupons; API campaign `teahut_receipt_api` set Live.
+- Needs in Cloudflare (worker classicpage-restaurant): secret `AISENSY_API_KEY`. `AISENSY_CAMPAIGN` is in wrangler.restaurant.toml. Until the key exists the WhatsApp tick box stays hidden.
+- Owner mailbox copy needs the SMTP 535 fix.

@@ -1,6 +1,6 @@
 import { paymentMode } from './config.js';
 import { timedFetch } from './http.js';
-import { SEND_TIMEOUT_MS, stillAllowed, whatsappConfigured, sheetsConfigured } from './config.js';
+import { SEND_TIMEOUT_MS, stillAllowed, whatsappConfigured, sheetsConfigured, aisensyConfigured } from './config.js';
 import { rpc } from './db.js';
 import { receiptHtml, receiptText, subject, whatsappParams } from './templates.js';
 
@@ -30,6 +30,7 @@ export async function processOutbox(env, deps, limit = 5) {
 }
 
 async function sendWhatsApp(env, n) {
+  if (n.role === 'customer' && aisensyConfigured(env)) return sendAisensy(env, n);
   if (!whatsappConfigured(env)) return { status: 'skipped', error: 'WhatsApp not configured' };
   const template = n.kind === 'refund_confirmation' ? env.WA_REFUND_TEMPLATE : n.kind === 'payment_confirmation' ? env.WA_APPROVED_TEMPLATE : null;
   if (!template || !/^[a-z0-9_]{1,512}$/.test(template)) return { status: 'skipped', error: 'No approved template for ' + n.kind };
@@ -71,4 +72,21 @@ async function sendSheets(env, n) {
   }
   const body = await response.json().catch(() => null);
   return body?.ok ? { status: 'sent' } : { status: 'failed', error: 'Sheets ' + (body?.error || 'HTTP ' + response.status) };
+}
+
+// AiSensy API campaign (template teahut_receipt): {{1}} name, {{2}} bill, {{3}} items, {{4}} total, {{5}} coupons.
+async function sendAisensy(env, n) {
+  if (n.kind !== 'payment_confirmation') return { status: 'skipped', error: 'Only receipts go to WhatsApp' };
+  const b = n.bill || {};
+  const one = v => String(v ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').slice(0, 900) || '-';
+  const rs = p => 'Rs ' + (Number(p || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const params = [one(b.customer_name || 'there'), one(b.number), one((b.items || []).map(i => i.qty + ' x ' + i.name).join(', ')),
+    one(rs(b.amount_paise)), one((b.coupons || []).join(', ') || 'none')];
+  const response = await timedFetch('https://backend.aisensy.com/campaign/t1/api/v2', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: env.AISENSY_API_KEY, campaignName: env.AISENSY_CAMPAIGN, destination: '+' + n.recipient,
+      userName: params[0], templateParams: params, source: 'teahut-website' }) }, SEND_TIMEOUT_MS, 'provider_unavailable');
+  const body = await response.json().catch(() => null);
+  if (!response.ok) return { status: 'failed', error: ('AiSensy HTTP ' + response.status + ' ' + (body?.errorMessage || body?.message || '')).trim().slice(0, 120) };
+  return { status: 'sent', providerId: typeof body?.submitted_message_id === 'string' ? body.submitted_message_id.slice(0, 200) : null };
 }

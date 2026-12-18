@@ -141,12 +141,13 @@ async function cashPaid() {
   const lines = cartLines();
   if (!lines.length) return note('Add at least one item.', true);
   const got = $('cGot').value === '' ? null : Math.round(Number($('cGot').value) * 100);
+  if ($('cWa').checked && !/^[6-9]\d{9}$/.test($('cPhone').value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''))) return note('Enter the customer\'s 10-digit mobile for the WhatsApp receipt.', true);
   if (!confirm(`Mark this bill as PAID IN CASH (about ${money(cartTotal)})?`)) return;
   $('cashPaid').disabled = true;
   try {
     const b = await api('bill/cash', { lines: lines.map(({ item_id, qty }) => ({ item_id, qty })), discount_id: num($('discount').value),
       table_label: $('table').value, note: $('note').value, customer_name: $('cName').value, customer_phone: $('cPhone').value,
-      customer_email: $('cEmail').value, cash_received_paise: got });
+      customer_email: $('cEmail').value, cash_received_paise: got, whatsapp_consent: $('cWa').checked });
     $('issued').hidden = true;
     const d = $('cashDone'); d.hidden = false;
     d.innerHTML = `<p><b>${esc(b.number)}</b> · <span class="chip paid">paid in cash</span> · <b>${money(b.amount_paise)}</b></p>
@@ -156,7 +157,7 @@ async function cashPaid() {
     $('cashReceipt').onclick = () => receiptDownload(b);
     note('Cash bill saved.');
     document.querySelectorAll('[data-item]').forEach(i => i.value = 0);
-    for (const k of ['cName', 'cPhone', 'cEmail', 'cGot']) $(k).value = '';
+    for (const k of ['cName', 'cPhone', 'cEmail', 'cGot']) $(k).value = ''; $('cWa').checked = false;
     preview();
   } catch (e) { note(e.message, true); } finally { $('cashPaid').disabled = false; }
 }
