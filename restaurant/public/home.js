@@ -1,4 +1,5 @@
 // About & Contact homepage. Every detail comes from the owner's settings in the CRM; nothing is filled in here.
+import { showOffer } from './offer.js';
 const el = id => document.getElementById(id);
 (async () => {
   try {
@@ -6,6 +7,7 @@ const el = id => document.getElementById(id);
     if (cfg.mode === 'live') document.querySelectorAll('.testonly').forEach(e => e.remove());
     const r = await fetch('/api/restaurant/menu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' });
     const s = (await r.json()).restaurant || {};
+    showOffer(s);
     if (s.about) { el('about').textContent = s.about; el('aboutBox').hidden = false; }
     const rows = [];
     if (s.address) rows.push(['Address', s.address, 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.address)]);

@@ -1,5 +1,6 @@
 // Customer order page: pick bowls, enter details, then pay on the bill page (/teahut?pay#<token>).
 // Prices and the discount shown here are a preview only; the database computes the real bill.
+import { showOffer } from './offer.js';
 const el = id => document.getElementById(id);
 const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((n || 0) / 100);
 const qty = new Map();
@@ -82,6 +83,7 @@ el('form').onsubmit = async e => {
     const cfg = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json().catch(() => ({}));
     if (cfg.mode === 'live') { document.querySelectorAll('.testonly').forEach(e => e.remove()); document.querySelectorAll('.liveonly').forEach(e => { e.hidden = false; }); }
     menu = await post('menu', {});
+    showOffer(menu.restaurant);
     render();
   } catch (err) { el('menu').replaceChildren(); message(err.message, 'bad'); }
 })();

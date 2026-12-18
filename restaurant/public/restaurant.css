@@ -78,3 +78,7 @@ form input:focus{outline:2px solid #efd091;outline-offset:1px}
 .contact dt{color:#bcb6ab}.contact dd{text-align:left;overflow-wrap:anywhere}
 .contact a{color:#eed197}
 .homelink{color:inherit;text-decoration:none}
+.offerbanner{border:1px solid #8a6a2c;background:linear-gradient(135deg,#3a2a12,#1c1610);border-radius:14px;padding:14px 16px;margin:12px 0;text-align:center}
+.offerbanner[hidden]{display:none}
+.otitle{font:clamp(20px,5vw,26px) Georgia,serif;color:#f7d692}
+.odates{color:#ecd09a;font-weight:600;letter-spacing:.04em;margin:4px 0 6px}
