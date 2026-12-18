@@ -82,7 +82,6 @@ el('form').onsubmit = async e => {
     const cfg = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json().catch(() => ({}));
     if (cfg.mode === 'live') { document.querySelectorAll('.testonly').forEach(e => e.remove()); document.querySelectorAll('.liveonly').forEach(e => { e.hidden = false; }); }
     menu = await post('menu', {});
-    if (menu.restaurant?.name) el('brand').textContent = menu.restaurant.name.toUpperCase();
     render();
   } catch (err) { el('menu').replaceChildren(); message(err.message, 'bad'); }
 })();

@@ -104,7 +104,7 @@ function receiptHtml(b) {
   return `<!doctype html><meta charset="utf-8"><title>Receipt ${esc(b.number)}</title>
 <body style="font-family:Arial,sans-serif;max-width:520px;margin:24px auto;color:#111">
 ${LABEL ? `<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p>` : ''}
-<h2 style="margin:0">${esc(r.name || 'Classic Page')}</h2><p>${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}</p>
+<h2 style="margin:0">${esc(r.name || 'Tea Hut by Classic Page')}</h2><p>${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}</p>
 <p>Bill ${esc(b.number)}${b.serial_no ? '<br>Order serial <b>' + esc(b.serial_no) + '</b>' : ''}${b.customer_name ? '<br>Customer ' + esc(b.customer_name) : ''}<br>Issued ${esc(when(b.created_at))}<br>Paid ${esc(when(b.paid_at))}<br>${live ? 'Payment' : 'Test payment'} ${esc(b.payment)}</p>
 <table style="width:100%;border-collapse:collapse">${(b.items || []).map(i => line(i.qty + ' × ' + i.name + ' @ ' + money(i.unit), money(i.amount))).join('')}
 ${line('Subtotal', money(b.subtotal))}${b.discount ? line('Discount' + (b.discount_name ? ' · ' + b.discount_name : ''), '-' + money(b.discount)) : ''}
@@ -138,7 +138,7 @@ pay.onclick = async () => {
     message(live ? 'Opening Razorpay checkout…' : 'Opening the Razorpay test checkout…');
     const widget = new window.Razorpay({
       key: b.key, order_id: b.order, amount: b.amount_paise, currency: 'INR',
-      name: (b.restaurant && b.restaurant.name) || 'Classic Page', description: (LABEL ? LABEL + ' · ' : '') + 'Bill ' + b.number,
+      name: (b.restaurant && b.restaurant.name) || 'Tea Hut by Classic Page', description: (LABEL ? LABEL + ' · ' : '') + 'Bill ' + b.number,
       theme: { color: '#b78b40' }, retry: { enabled: false },
       modal: { ondismiss() { if (settled) return; message('Payment window closed. No payment was taken unless you completed it. Tap "Check payment status" before trying again.'); unlock(); } },
       handler: async result => {

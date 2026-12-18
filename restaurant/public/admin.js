@@ -146,7 +146,7 @@ async function openBill(id) {
 }
 
 function receiptDownload(b) {
-  const lines = [LABEL, b.restaurant?.name || 'Classic Page', 'Bill ' + b.number + ' · ' + when(b.created_at), '',
+  const lines = [LABEL, b.restaurant?.name || 'Tea Hut by Classic Page', 'Bill ' + b.number + ' · ' + when(b.created_at), '',
     ...b.items.map(i => `${i.qty} × ${i.name} @ ${money(i.unit)} = ${money(i.amount)}`), '', 'Subtotal ' + money(b.subtotal),
     ...(b.discount ? ['Discount (' + b.discount_name + ') -' + money(b.discount)] : []),
     ...b.tax_lines.map(t => `${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''} ${money(t.amount)}`),

@@ -70,3 +70,11 @@ form label{display:grid;gap:6px;font-size:14px;color:#ccc}
 form input{min-height:46px;border-radius:10px;border:1px solid #51442c;background:#0c0d0f;color:#f6f1e9;padding:0 12px;font-size:16px}
 form input:focus{outline:2px solid #efd091;outline-offset:1px}
 #totals[hidden]{display:none}
+/* Homepage */
+.hero{text-align:center}
+.hero .button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;max-width:320px;margin-top:10px}
+.pre{white-space:pre-line;margin:0}
+.contact{grid-template-columns:auto 1fr;gap:10px 18px}
+.contact dt{color:#bcb6ab}.contact dd{text-align:left;overflow-wrap:anywhere}
+.contact a{color:#eed197}
+.homelink{color:inherit;text-decoration:none}
