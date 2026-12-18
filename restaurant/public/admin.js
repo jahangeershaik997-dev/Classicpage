@@ -61,6 +61,13 @@ async function loadCatalog() {
   $('taxList').innerHTML = catalog.taxes.map(t => `<button class="ghost small" data-edit-tax="${t.id}" type="button">${esc(t.code)} ${(t.rate_bp / 100).toFixed(2)}%${t.active ? '' : ' (off)'}</button>`).join(' ') || '<p class="muted">No tax configured.</p>';
   $('discList').innerHTML = catalog.discounts.map(d => `<button class="ghost small" data-edit-disc="${d.id}" type="button">${esc(d.name)}${d.auto_apply ? ' · auto' : ''}${d.active ? '' : ' (off)'}</button>`).join(' ');
   fill($('settingsForm'), { ...catalog.settings, prices_include_tax: String(catalog.settings.prices_include_tax) });
+  try {
+    const c = await api('coupons');
+    const cur = c.current, left = Math.max(0, cur.limit - cur.issued);
+    $('seriesInfo').textContent = `Current series ${cur.prefix}: ${cur.issued} of ${cur.limit} coupons given, ${left} left` +
+      (left ? ` (next is ${cur.prefix}${cur.issued + 1})` : ' — series full, enter a new letter to continue') + '.' +
+      (c.series.length > 1 ? ' Earlier series: ' + c.series.filter(x => x.prefix !== cur.prefix).map(x => x.prefix + ' (' + x.issued + ')').join(', ') + '.' : '');
+  } catch { $('seriesInfo').textContent = ''; }
 }
 
 function cartLines() {
@@ -222,7 +229,7 @@ function wire() {
     save('discount', { id: num(f.id), name: f.name, kind: f.kind, value: num(f.value), min_quantity: num(f.min_quantity),
       min_subtotal_paise: num(f.min_subtotal_paise), auto_apply: f.auto_apply, active: f.active }).then(() => ev.target.reset()); };
   $('settingsForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
-    save('settings', { ...f, bill_validity_minutes: num(f.bill_validity_minutes) }, 'Restaurant details saved.'); };
+    save('settings', { ...f, bill_validity_minutes: num(f.bill_validity_minutes), coupon_limit: num(f.coupon_limit) }, 'Restaurant details saved.'); };
   $('consentForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
     try { await api('consent', { action: 'grant', ...f }); ev.target.reset(); note('Consent recorded.'); loadConsents(); } catch (e) { note(e.message, true); } };
   $('loginForm').onsubmit = async ev => {

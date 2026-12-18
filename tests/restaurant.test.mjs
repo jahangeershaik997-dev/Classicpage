@@ -427,3 +427,23 @@ t('coupons: one per bowl inside the offer dates, none outside them', async () =>
   assert.deepEqual(await payBowls(5), ['A2', 'A3', 'A4', 'A5', 'A6']);
   await sql(`update restaurant.settings set coupon_from = null, coupon_to = null`);
 });
+
+t('coupon series: owner switches A to B with a limit; each series numbers from 1 and stops at its limit', async () => {
+  const h = await setup();
+  const payBowls = async n => {
+    const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'veg-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org' } });
+    const order = await h.customer('razorpay/create-order', o.token);
+    await h.checkoutCallback(o.token, h.rz.pay(order.order));
+    return (await h.customer('restaurant/bill', o.token)).coupons;
+  };
+  assert.deepEqual(await payBowls(2), ['A1', 'A2']);
+  const saved = await h.adminCall('settings', { coupon_prefix: 'b', coupon_limit: 3 });
+  assert.equal(saved.outcome, 'saved');
+  assert.deepEqual(await payBowls(2), ['B1', 'B2']);
+  assert.deepEqual(await payBowls(2), ['B3']);       // series B holds 3 coupons
+  assert.deepEqual(await payBowls(1), []);            // full until a new series is chosen
+  const info = await h.adminCall('coupons');
+  assert.deepEqual(info.current, { prefix: 'B', limit: 3, issued: 3 });
+  await h.adminCall('settings', { coupon_prefix: 'A', coupon_limit: 10000 });
+  assert.deepEqual(await payBowls(1), ['A3']);        // back to A continues after A2, never reuses a code
+});

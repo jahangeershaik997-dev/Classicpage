@@ -71,7 +71,7 @@ export async function setup(overrides = {}) {
   await sql(`truncate restaurant.notifications, restaurant.events, restaurant.refunds, restaurant.payments, restaurant.bill_items,
     restaurant.bills, restaurant.menu_items, restaurant.categories, restaurant.tax_components, restaurant.discounts,
     restaurant.consents, restaurant.staff restart identity cascade`);
-  await sql('truncate restaurant.coupons'); await sql('alter sequence restaurant.serial_seq restart');
+  await sql('truncate restaurant.coupons'); await sql(`update restaurant.settings set coupon_prefix='A', coupon_limit=10000, coupon_from=null, coupon_to=null`);
   await sql(`update restaurant.settings set restaurant_name='Sandbox Kitchen', support_email='help@example.org', bill_validity_minutes=120`);
   await sql(`insert into restaurant.staff values ($1,'owner@example.org','Owner','owner',true)`, [OWNER]);
   // The real seed migration: 1 Chicken, 2 Paneer, 3 Veg Rice Bowl (INR 450, tax-inclusive) + automatic 10% on 3+ bowls.

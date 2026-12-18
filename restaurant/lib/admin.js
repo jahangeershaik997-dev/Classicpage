@@ -46,12 +46,14 @@ export async function admin(env, request, url, data, deps) {
   switch (`${request.method} ${route}`) {
     case 'GET session': return reply({ display_name: who.display_name, email: who.email, role: who.role });
     case 'GET catalog': return reply(await rpc(env, 'rt_admin_catalog', a));
+    case 'GET coupons': return reply(await rpc(env, 'rt_admin_coupon_series', a));
     case 'POST settings': return reply(await rpc(env, 'rt_admin_save_settings', { ...a, p: {
       restaurant_name: str(body.restaurant_name, 120), legal_name: str(body.legal_name, 160), address: str(body.address, 400),
       phone: str(body.phone, 20, /^\+?[0-9 ()-]{6,20}$/), support_email: str(body.support_email, 160),
       gstin: str(body.gstin, 15, /^[0-9]{2}[A-Za-z0-9]{13}$/), prices_include_tax: bool(body.prices_include_tax), bill_validity_minutes: optInt(body.bill_validity_minutes, 5, 10080),
       receipt_footer: str(body.receipt_footer, 400), about_text: str(body.about_text, 1000), opening_hours: str(body.opening_hours, 200),
-      offer_title: str(body.offer_title, 120), coupon_from: str(body.coupon_from, 10, /^\d{4}-\d{2}-\d{2}$/), coupon_to: str(body.coupon_to, 10, /^\d{4}-\d{2}-\d{2}$/) } }));
+      offer_title: str(body.offer_title, 120), coupon_prefix: str(body.coupon_prefix, 3, /^[A-Za-z]{1,3}$/),
+      coupon_limit: optInt(body.coupon_limit, 1, 1000000), coupon_from: str(body.coupon_from, 10, /^\d{4}-\d{2}-\d{2}$/), coupon_to: str(body.coupon_to, 10, /^\d{4}-\d{2}-\d{2}$/) } }));
     case 'POST category': return reply(await rpc(env, 'rt_admin_save_category', { ...a, p: {
       id: optInt(body.id, 1, 2 ** 31), name: str(body.name, 60), kind: ['food', 'beverage'].includes(body.kind) ? body.kind : fail('validation_failed'),
       sort: optInt(body.sort, -1000, 1000), active: bool(body.active) } }));

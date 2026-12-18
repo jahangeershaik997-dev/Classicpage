@@ -131,6 +131,9 @@
    <label>Receipt footer<input name="receipt_footer" maxlength="400"></label>
    <label>Opening hours (homepage)<input name="opening_hours" maxlength="200" placeholder="e.g. Mon–Sat 11:00–22:00"></label>
    <label>Offer title (shown to customers)<input name="offer_title" maxlength="120" placeholder="e.g. Christmas &amp; Sankranti offers"></label>
+   <label>Coupon series letter<input name="coupon_prefix" maxlength="3" pattern="[A-Za-z]{1,3}" placeholder="A"></label>
+   <label>Coupons in this series<input name="coupon_limit" type="number" min="1" max="1000000" placeholder="10000"></label>
+   <p id="seriesInfo" class="muted small"></p>
    <label>Coupons from (offer start)<input name="coupon_from" type="date"></label>
    <label>Coupons until (offer end)<input name="coupon_to" type="date"></label>
    <label>About us (homepage)<textarea name="about_text" maxlength="1000" rows="4"></textarea></label>
