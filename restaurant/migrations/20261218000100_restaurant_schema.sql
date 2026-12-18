@@ -1,5 +1,5 @@
 -- Classic Page restaurant sandbox: schema.
--- Run ONLY in the dedicated NON-PRODUCTION Supabase project for the restaurant sandbox.
+-- Installs into its own private schema; it never touches the site's own tables.
 -- It does not reference, read or change any CRM, draw, coupon, order or customer table.
 -- Tables live in the private "restaurant" schema, which is NOT exposed through the Supabase
 -- Data API. The Worker reaches them only through the vetted public.rt_* functions
@@ -7,8 +7,11 @@
 begin;
 
 do $$ begin
-  if to_regclass('public.orders') is not null or to_regclass('public.draws') is not null then
-    raise exception 'Refusing to install: this looks like the production Classic Page project. Use the separate restaurant test project.';
+  -- Installing next to the Classic Page site tables is allowed only when the operator opts in
+  -- explicitly for this session with: set restaurant.allow_shared_db = 'on';
+  if (to_regclass('public.orders') is not null or to_regclass('public.draws') is not null)
+     and coalesce(current_setting('restaurant.allow_shared_db', true), '') <> 'on' then
+    raise exception 'Refusing to install next to the Classic Page site tables without: set restaurant.allow_shared_db = ''on'';';
   end if;
 end $$;
 

@@ -1,17 +1,12 @@
-# Isolated restaurant SANDBOX Worker. TEST MODE ONLY. Never deploy this with live Razorpay keys.
+# Classic Page restaurant Worker. Razorpay is in TEST mode until live keys are set (see HANDOVER.md).
 # Deploy only with:  npx wrangler deploy --config wrangler.restaurant.toml
-# It does not touch the production Worker "classicpage" (wrangler.toml) or its routes.
-name = "classicpage-restaurant-test"
+# It has no public route of its own: the main "classicpage" Worker forwards /restaurant, /admin and
+# the restaurant/Razorpay/WhatsApp APIs to it through the RESTAURANT service binding.
+name = "classicpage-restaurant"
 main = "restaurant/test-worker.js"
 compatibility_date = "2026-12-13"
 workers_dev = false
 preview_urls = false
-
-# Served only on this dedicated hostname (Cloudflare creates the DNS record and certificate).
-# The Worker also refuses any other Host header (ALLOWED_HOSTS).
-routes = [
-  { pattern = "restaurant-test.classicpage.in", custom_domain = true }
-]
 
 [assets]
 directory = "./restaurant/public"
@@ -21,9 +16,7 @@ not_found_handling = "none"
 
 [vars]
 RAZORPAY_MODE = "test"
-ALLOWED_HOSTS = "restaurant-test.classicpage.in"
-# Guard: the Worker refuses to run if RESTAURANT_TEST_DB_URL equals this production project URL.
-PRODUCTION_SUPABASE_URL = "https://yhdlzgtlldkpjbnyqvjl.supabase.co"
+ALLOWED_HOSTS = "classicpage.in"
 TEST_NOTIFICATIONS = "disabled"
 # Set as plain vars in the dashboard (not secret) when ready:
 #   RESTAURANT_TEST_DB_PUBLISHABLE_KEY, SMTP_USERNAME, WA_VERSION, WA_PHONE_ID, WA_LANGUAGE,

@@ -7,7 +7,7 @@ keep_vars = true
 [assets]
 directory = "."
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/restaurant*", "/admin*", "/qr.js"]
 
 [vars]
 SMTP_USERNAME = "sheshu@classicpage.in"
@@ -16,6 +16,10 @@ SUPABASE_PUBLISHABLE_KEY = "sb_publishable_uiDs7X4Ba3OxcefAIUvE0A_dIdEbTyu"
 
 [secrets]
 required = ["SUPABASE_SECRET_KEY", "SHEETS_WEBHOOK_URL", "SHEETS_WEBHOOK_SECRET", "SMTP_PASSWORD"]
+
+[[services]]
+binding = "RESTAURANT"
+service = "classicpage-restaurant"
 
 [[durable_objects.bindings]]
 name = "CUSTOMER_VAULT"
