@@ -85,3 +85,18 @@ form input:focus{outline:2px solid #efd091;outline-offset:1px}
 
 .offercard{padding:.5rem 0;border-bottom:1px dashed rgba(240,208,140,.3)}.offercard:last-child{border-bottom:0}.oprize{font-weight:700;margin:.2rem 0}
 .offerimg{display:block;width:100%;max-height:320px;object-fit:cover;border-radius:12px;margin-bottom:.6rem}
+/* Offers side by side: cards in a row that wraps; one card fills the row. */
+#offerList{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.75rem;margin-bottom:.6rem}
+#offerList .offercard{border:1px solid rgba(240,208,140,.35);border-radius:12px;padding:.5rem;border-bottom:1px solid rgba(240,208,140,.35);background:rgba(0,0,0,.15)}
+#offerList .offerimg{aspect-ratio:4/3;height:auto;max-height:none;margin-bottom:.4rem}
+#offerList .otitle{font-size:1rem}#offerList .odates,#offerList .oprize{font-size:.8rem}
+/* Laptops and desktops: use the screen width. Phones keep the single column. */
+@media (min-width:900px){
+  main.home{max-width:1180px;display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+  main.home>header,main.home>.hero,main.home>#legal{grid-column:1/-1}
+  main.home>.panel{margin:0}
+  main.home #offerList{grid-template-columns:repeat(auto-fit,minmax(240px,320px));justify-content:center}
+  main.home .hero h1{font-size:2.6rem}
+  main.orderpage{max-width:960px}
+  main.orderpage #offerList{grid-template-columns:repeat(auto-fit,minmax(220px,300px));justify-content:center}
+}
