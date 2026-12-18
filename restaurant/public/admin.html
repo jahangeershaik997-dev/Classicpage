@@ -12,10 +12,21 @@
  <h2>Owner sign in</h2>
  <form id="loginForm" class="grid">
   <label>Email<input id="email" type="email" autocomplete="username" required></label>
-  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+  <label>PIN or password<input id="password" type="password" autocomplete="current-password" required></label>
   <button type="submit">Sign in</button>
  </form>
+ <button id="forgot" type="button" class="ghost small">Forgot PIN? Email me a reset link</button>
  <p id="loginMsg" class="muted small" role="status"></p>
+</section>
+
+<section id="setPin" class="panel" hidden>
+ <h2>Set your new PIN</h2>
+ <form id="pinForm" class="grid">
+  <label>New 6-digit PIN<input id="pin1" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required></label>
+  <label>Repeat PIN<input id="pin2" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required></label>
+  <button type="submit">Save PIN</button>
+ </form>
+ <p id="pinMsg" class="muted small" role="status"></p>
 </section>
 
 <section id="app" hidden>

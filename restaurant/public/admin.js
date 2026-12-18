@@ -32,6 +32,30 @@ async function api(route, body, method = body === undefined ? 'GET' : 'POST', ra
   return data;
 }
 
+// Forgotten PIN: Supabase emails a one-time link back to /admin; the page then asks for a new 6-digit PIN.
+async function sendReset() {
+  const email = $('email').value.trim();
+  if (!email) { $('loginMsg').textContent = 'Type your email above first, then tap "Forgot PIN?".'; return; }
+  $('loginMsg').textContent = 'Sending…';
+  const r = await fetch(cfg.supabase_url + '/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + '/admin'), { method: 'POST',
+    headers: { apikey: cfg.publishable_key, 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).catch(() => null);
+  $('loginMsg').textContent = r && r.ok ? 'If that email belongs to the owner, a reset link is on its way. Open it on this device.'
+    : 'Could not send the link right now (at most 2 per hour). Please try again later.';
+}
+
+async function savePin(ev) {
+  ev.preventDefault();
+  const a = $('pin1').value, b = $('pin2').value;
+  if (!/^\d{6}$/.test(a)) { $('pinMsg').textContent = 'The PIN must be exactly 6 digits.'; return; }
+  if (a !== b) { $('pinMsg').textContent = 'The two PINs do not match.'; return; }
+  if (/^(\d)\1{5}$/.test(a) || '0123456789'.includes(a) || '9876543210'.includes(a)) { $('pinMsg').textContent = 'Choose a less obvious PIN (not 111111 or 123456).'; return; }
+  const r = await fetch(cfg.supabase_url + '/auth/v1/user', { method: 'PUT',
+    headers: { apikey: cfg.publishable_key, Authorization: 'Bearer ' + session.access, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: a }) }).catch(() => null);
+  if (!r || !r.ok) { $('pinMsg').textContent = 'The link has expired. Request a new one from the sign-in page.'; return; }
+  $('pin1').value = $('pin2').value = '';
+  $('setPin').hidden = true; await start();
+}
+
 function signOut() { session = null; sessionStorage.removeItem(KEY); $('app').hidden = true; $('login').hidden = false; }
 
 function tab(name) {
@@ -252,6 +276,14 @@ async function start() {
   wire();
   try { cfg = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json(); } catch {}
   if (cfg?.mode === 'live') { LABEL = ''; document.querySelectorAll('.testonly').forEach(e => e.remove()); }
+  $('forgot').onclick = sendReset; $('pinForm').onsubmit = savePin;
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('type') === 'recovery' && h.get('access_token')) {
+    session = { access: h.get('access_token'), refresh: h.get('refresh_token'), until: Date.now() + (Number(h.get('expires_in')) - 60) * 1000 };
+    sessionStorage.setItem(KEY, JSON.stringify(session));
+    history.replaceState(null, '', location.pathname);
+    $('login').hidden = true; $('setPin').hidden = false; return;
+  }
   if (!cfg?.publishable_key) { $('login').hidden = false; $('loginMsg').textContent = 'The sandbox is not configured yet (missing RESTAURANT_TEST_DB_PUBLISHABLE_KEY).'; return; }
   if (session) start(); else $('login').hidden = false;
 })();
