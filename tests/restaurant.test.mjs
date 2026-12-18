@@ -385,3 +385,29 @@ t('second captured payment on a paid bill is flagged for refund, not lost', asyn
   assert.match((await h.bill(b.token)).needs_attention, /Second captured payment/);
   assert.equal((await h.adminCall('report?bucket=day')).open_attention, 1);
 });
+
+t('online order: customer places an order, pays, gets serial A1 and an email; owner is emailed too', async () => {
+  const h = await setup({ NOTIFICATIONS: 'enabled', OWNER_EMAIL: 'owner@example.org' });
+  const menu = await h.request('/api/restaurant/menu', { body: {} });
+  assert.deepEqual(menu.items.map(i => [i.sku, i.price_paise]), [['chicken-rice-bowl', 45000], ['paneer-rice-bowl', 45000], ['veg-rice-bowl', 45000]]);
+  assert.equal(menu.discounts[0].min_quantity, 3);
+  const bad = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'chicken-rice-bowl', qty: 1 }], name: 'A', phone: '123', email: 'x' } });
+  assert.equal(bad.code, 400); assert.equal(bad.error, 'invalid_customer');
+  const unknown = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'lucky-ticket', qty: 1 }], name: 'Ravi', phone: '9876543210', email: 'ravi@example.org' } });
+  assert.equal(unknown.code, 400);
+  const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'chicken-rice-bowl', qty: 2 }, { sku: 'veg-rice-bowl', qty: 1 }],
+    name: 'Ravi Kumar', phone: '+91 98765 43210', email: 'Ravi@Example.org', amount_paise: 1 } });
+  assert.equal(o.code, 201); assert.equal(o.amount_paise, 121500);
+  const row = await h.bill(o.token);
+  assert.equal(row.source, 'online'); assert.equal(row.customer_phone, '9876543210'); assert.equal(row.customer_email, 'ravi@example.org');
+  assert.equal(row.serial_no, null);
+  const order = await h.customer('razorpay/create-order', o.token);
+  const r = await h.checkoutCallback(o.token, h.rz.pay(order.order));
+  assert.equal(r.state, 'paid');
+  const view = await h.customer('restaurant/bill', o.token);
+  assert.equal(view.serial_no, 'A1'); assert.equal(view.customer_name, 'Ravi Kumar'); assert.equal(view.customer_email, undefined);
+  await h.settle();
+  assert.deepEqual(h.sent.mail.map(m => m.to).sort(), ['owner@example.org', 'ravi@example.org']);
+  const listed = await h.adminCall('bills');
+  assert.equal(listed.rows[0].serial_no, 'A1'); assert.equal(listed.rows[0].customer_name, 'Ravi Kumar');
+});

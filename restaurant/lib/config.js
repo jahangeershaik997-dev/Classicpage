@@ -57,8 +57,15 @@ export const validEmail = v => typeof v === 'string' && v.length <= 160 && EMAIL
 
 // Notification candidates come ONLY from explicitly allowlisted Worker configuration.
 // WhatsApp also requires a matching *_CONSENT variable here AND an active consent record in the database.
+// NOTIFICATIONS=enabled (live use): each paid order's own customer email ('@customer', resolved in the database)
+// and the owner mailbox in OWNER_EMAIL.
 export function notificationCandidates(env) {
   const out = [];
+  if (env.NOTIFICATIONS === 'enabled' && emailConfigured(env)) {
+    out.push({ channel: 'email', role: 'customer', recipient: '@customer' });
+    const owner = String(env.OWNER_EMAIL || '').trim().toLowerCase();
+    if (validEmail(owner)) out.push({ channel: 'email', role: 'owner', recipient: owner });
+  }
   if (env.TEST_NOTIFICATIONS === 'enabled') {
     for (const role of ['customer', 'owner']) {
       const R = role.toUpperCase();
@@ -76,6 +83,8 @@ export function notificationCandidates(env) {
 
 // Re-checked at send time, so disabling a channel or removing a recipient stops pending sends.
 export function stillAllowed(env, n) {
+  if (n.channel === 'email' && n.role === 'customer' && env.NOTIFICATIONS === 'enabled' && emailConfigured(env) &&
+      validEmail(n.recipient)) return true; // resolved in the database from the bill's own customer email
   return notificationCandidates(env).some(c => c.channel === n.channel && c.role === n.role && c.recipient === n.recipient);
 }
 
@@ -88,3 +97,5 @@ export function sheetsConfigured(env) {
     typeof env.RESTAURANT_SHEETS_WEBHOOK_SECRET === 'string' && env.RESTAURANT_SHEETS_WEBHOOK_SECRET.length >= 16 &&
     env.RESTAURANT_SHEETS_WEBHOOK_URL !== env.SHEETS_WEBHOOK_URL; // never the production reporting webhook
 }
+
+export const emailConfigured = env => validEmail(String(env.SMTP_USERNAME || '')) && typeof env.SMTP_PASSWORD === 'string' && env.SMTP_PASSWORD.length > 0;

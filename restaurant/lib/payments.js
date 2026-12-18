@@ -15,6 +15,21 @@ function publicBill(b) {
   return rest;
 }
 
+// POST /api/restaurant/order — a customer places their own order; returns the private bill token.
+export async function placeOrder(env, data) {
+  const lines = Array.isArray(data.lines) ? data.lines.slice(0, 10).map(l => ({ sku: String(l?.sku || '').slice(0, 40), qty: Number(l?.qty) }))
+    .filter(l => Number.isInteger(l.qty) && l.qty > 0) : [];
+  check(lines.length > 0 && lines.every(l => l.qty <= 50), 'invalid_item_or_quantity', 400);
+  const str = v => typeof v === 'string' ? v.trim().slice(0, 160) : '';
+  const r = await rpc(env, 'rt_public_order', { p: { lines, name: str(data.name), phone: str(data.phone), email: str(data.email) } });
+  return reply({ token: r.token, amount_paise: r.amount_paise }, 201);
+}
+
+// POST /api/restaurant/menu
+export async function readMenu(env) {
+  return reply(await rpc(env, 'rt_public_menu', {}));
+}
+
 // POST /api/restaurant/bill
 export async function readBill(env, data) {
   const b = await rpc(env, 'rt_bill_public', { p_token_hash: await tokenHash(data) });

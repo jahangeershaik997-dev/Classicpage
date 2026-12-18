@@ -17,6 +17,10 @@ watch_dir = "restaurant/public"
 RAZORPAY_MODE = "test"
 ALLOWED_HOSTS = "classicpage.in"
 TEST_NOTIFICATIONS = "disabled"
+# Email each paid order's invoice to the customer (the email they gave) and to the owner mailbox.
+NOTIFICATIONS = "enabled"
+OWNER_EMAIL = "sheshu@classicpage.in"
+SMTP_USERNAME = "sheshu@classicpage.in"
 # Set as plain vars in the dashboard (not secret) when ready:
 #   RESTAURANT_TEST_DB_PUBLISHABLE_KEY, SMTP_USERNAME, WA_VERSION, WA_PHONE_ID, WA_LANGUAGE,
 #   WA_APPROVED_TEMPLATE, WA_REFUND_TEMPLATE, TEST_* recipients (see DEPLOYMENT_CHECKLIST.md)

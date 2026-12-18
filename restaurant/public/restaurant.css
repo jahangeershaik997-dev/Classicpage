@@ -56,3 +56,17 @@ dialog::backdrop{background:#000a}
  article,article *{color:#000!important;background:#fff!important;border-color:#999!important}
  .testband{border:2px solid #000!important}
 }
+/* Order page */
+.offer{color:#f7d692;font-weight:600}
+.menu{display:grid;gap:10px;margin:18px 0}
+.dish{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #2f2a20;border-radius:12px;padding:12px 14px;background:#101113}
+.dname{font:18px Georgia,serif;color:#f3dfb2}
+.stepper{display:flex;align-items:center;gap:8px}
+.stepper button{min-width:44px;min-height:44px;font-size:20px;padding:0}
+.stepper output{min-width:2ch;text-align:center;font-size:18px;font-variant-numeric:tabular-nums}
+#totals{margin:6px 0 18px}
+form{display:grid;gap:12px;margin-top:10px}
+form label{display:grid;gap:6px;font-size:14px;color:#ccc}
+form input{min-height:46px;border-radius:10px;border:1px solid #51442c;background:#0c0d0f;color:#f6f1e9;padding:0 12px;font-size:16px}
+form input:focus{outline:2px solid #efd091;outline-offset:1px}
+#totals[hidden]{display:none}

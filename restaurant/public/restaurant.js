@@ -38,10 +38,11 @@ function statusText(b) {
 function show(b) {
   bill = b;
   const r = b.restaurant || {};
-  if (r.name) { el('brand').textContent = r.name.toUpperCase(); document.title = r.name + ' · Bill ' + b.number + ' · TEST'; }
+  if (r.name) { el('brand').textContent = r.name.toUpperCase(); document.title = r.name + ' · Bill ' + b.number + (live ? '' : ' · TEST'); }
   el('brandSub').textContent = [r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · ');
   el('number').textContent = 'Bill ' + b.number;
   el('issued').textContent = when(b.created_at);
+  el('serial').textContent = b.serial_no ? 'Order serial ' + b.serial_no : '';
   const body = document.querySelector('tbody');
   body.replaceChildren();
   for (const item of b.items || []) {
@@ -104,7 +105,7 @@ function receiptHtml(b) {
 <body style="font-family:Arial,sans-serif;max-width:520px;margin:24px auto;color:#111">
 ${LABEL ? `<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p>` : ''}
 <h2 style="margin:0">${esc(r.name || 'Classic Page')}</h2><p>${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}</p>
-<p>Bill ${esc(b.number)}<br>Issued ${esc(when(b.created_at))}<br>Paid ${esc(when(b.paid_at))}<br>Test payment ${esc(b.payment)}</p>
+<p>Bill ${esc(b.number)}${b.serial_no ? '<br>Order serial <b>' + esc(b.serial_no) + '</b>' : ''}${b.customer_name ? '<br>Customer ' + esc(b.customer_name) : ''}<br>Issued ${esc(when(b.created_at))}<br>Paid ${esc(when(b.paid_at))}<br>${live ? 'Payment' : 'Test payment'} ${esc(b.payment)}</p>
 <table style="width:100%;border-collapse:collapse">${(b.items || []).map(i => line(i.qty + ' × ' + i.name + ' @ ' + money(i.unit), money(i.amount))).join('')}
 ${line('Subtotal', money(b.subtotal))}${b.discount ? line('Discount' + (b.discount_name ? ' · ' + b.discount_name : ''), '-' + money(b.discount)) : ''}
 ${(b.tax_lines || []).map(t => line(`${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''}`, money(t.amount))).join('')}
@@ -172,5 +173,7 @@ async function modeThenLoad() {
     document.querySelectorAll('.testonly').forEach(e => e.remove());
     document.querySelectorAll('.liveonly').forEach(e => { e.hidden = false; });
   }
-  load();
+  await load();
+  // Coming straight from the order page: open the payment window once.
+  if (/[?&]pay\b/.test(location.search || '') && bill?.payable && !pay.hidden) { history.replaceState(null, '', location.pathname + location.hash); pay.click(); }
 }

@@ -1,11 +1,11 @@
 import { check, errorReply, fail, parseJson, readBody, reply } from './lib/http.js';
 import { checkHost, checkJson, checkOrigin, paymentMode, rateLimit, requireDbConfig, requirePaymentConfig } from './lib/config.js';
-import { createOrder, readBill, reconcile, verifyPayment, webhook } from './lib/payments.js';
+import { createOrder, placeOrder, readBill, readMenu, reconcile, verifyPayment, webhook } from './lib/payments.js';
 import { processOutbox } from './lib/notify.js';
 import { whatsappWebhook } from './lib/whatsapp.js';
 import { admin } from './lib/admin.js';
 
-const CUSTOMER = { '/api/restaurant/bill': readBill, '/api/razorpay/create-order': createOrder, '/api/razorpay/verify-payment': verifyPayment };
+const CUSTOMER = { '/api/restaurant/menu': readMenu, '/api/restaurant/order': placeOrder, '/api/restaurant/bill': readBill, '/api/razorpay/create-order': createOrder, '/api/razorpay/verify-payment': verifyPayment };
 
 // deps: { sendMail(env, message) } — injected so tests never open sockets.
 export function createApp(deps) {
@@ -46,7 +46,7 @@ export function createApp(deps) {
         checkOrigin(request, url);
         checkJson(request);
         const ip = request.headers.get('cf-connecting-ip') || 'unknown';
-        await rateLimit(env.RL_CUSTOMER, (route === '/api/restaurant/bill' ? 'read:' : 'pay:') + ip);
+        await rateLimit(env.RL_CUSTOMER, (route === '/api/restaurant/bill' || route === '/api/restaurant/menu' ? 'read:' : route === '/api/restaurant/order' ? 'order:' : 'pay:') + ip);
         const data = parseJson(await readBody(request));
         return await handler(env, data, ctx, d);
       } catch (e) {

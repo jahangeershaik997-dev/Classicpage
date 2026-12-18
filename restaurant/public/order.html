@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090a0c">
+<title>Classic Page · Rice Bowls</title>
+<meta name="description" content="Order Chicken, Paneer or Veg Rice Bowls from Classic Page and pay online.">
+<link rel="stylesheet" href="/restaurant.css">
+</head><body><main>
+<header><div id="brand">CLASSIC PAGE</div><div id="brandSub" class="muted">Rice Bowls</div></header>
+<article>
+<div class="testband testonly" role="note">TEST — NO REAL PAYMENT</div>
+<h1>Order rice bowls</h1>
+<p class="muted">Freshly made bowls, ₹450 each. <strong id="offer" class="offer">Order 3 or more and get 10% off the whole bill.</strong></p>
+<section id="menu" class="menu" aria-label="Menu"><p class="muted">Loading menu…</p></section>
+<dl id="totals" hidden></dl>
+<form id="form" novalidate>
+ <h2>Your details</h2>
+ <label>Name<input id="name" name="name" autocomplete="name" required maxlength="80"></label>
+ <label>Mobile number<input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" required placeholder="10-digit mobile" maxlength="16"></label>
+ <label>Email (for your invoice)<input id="email" name="email" type="email" autocomplete="email" required maxlength="160"></label>
+ <p id="status" role="status" aria-live="polite"></p>
+ <button id="submit" type="submit" disabled>Choose your bowls</button>
+</form>
+</article>
+<p class="muted small center testonly">Payments are processed by Razorpay in TEST mode. No real money moves.</p>
+<p class="muted small center liveonly" hidden>Payments are processed securely by Razorpay. Your invoice is emailed after payment.</p>
+</main><script type="module" src="/order.js"></script></body></html>
