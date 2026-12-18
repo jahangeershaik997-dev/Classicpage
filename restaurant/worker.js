@@ -11,6 +11,9 @@ const ALIASES = { '/': '/home.html', '/order': '/order.html', '/teahut': '/resta
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // A link copied with trailing punctuation ("/admin." or "/order,") goes to the real page.
+    const trimmed = url.pathname.replace(/[.,;:!?)\]'"]+$/, '');
+    if (trimmed !== url.pathname && ALIASES[trimmed]) return Response.redirect(url.origin + trimmed + url.search + url.hash, 301);
     const file = FILES[ALIASES[url.pathname] || url.pathname];
     if (file && (request.method === 'GET' || request.method === 'HEAD')) {
       return new Response(request.method === 'HEAD' ? null : file.body, {
