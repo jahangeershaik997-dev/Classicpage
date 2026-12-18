@@ -115,8 +115,8 @@ export async function admin(env, request, url, data, deps) {
         rows.push(...(page?.rows || []));
         if (!page || page.rows.length < 500) break;
       }
-      const head = ['Bill', 'Status', 'Created (UTC)', 'Paid (UTC)', 'Amount INR', 'Refunded INR', 'Payment ID', 'Table', 'Attention'];
-      const csv = [head, ...rows.map(r => [r.number, r.status, r.created_at, r.paid_at, rupees(r.amount_paise), rupees(r.refunded_paise),
+      const head = ['Bill', 'Serial', 'Customer', 'Phone', 'Status', 'Created (UTC)', 'Paid (UTC)', 'Amount INR', 'Refunded INR', 'Payment ID', 'Table', 'Attention'];
+      const csv = [head, ...rows.map(r => [r.number, r.serial_no, r.customer_name, r.customer_phone, r.status, r.created_at, r.paid_at, rupees(r.amount_paise), rupees(r.refunded_paise),
         r.payment_id, r.table_label, r.needs_attention])].map(r => r.map(cell).join(',')).join('\r\n');
       return new Response('\ufeff' + csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
         'Content-Disposition': 'attachment; filename="restaurant-bills.csv"', 'X-Content-Type-Options': 'nosniff' } });
