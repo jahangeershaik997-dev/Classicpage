@@ -65,7 +65,14 @@ function drawCustomers() {
   const q = $('custQ').value.trim().toLowerCase();
   const list = customers.filter(c => !q || [c.name, c.phone, c.email].some(v => String(v || '').toLowerCase().includes(q)));
   $('custCount').textContent = list.length + ' of ' + customers.length + ' customers';
-  $('custRows').innerHTML = list.map(c => `<tr><td>${esc(c.name || '—')}</td><td>${c.phone ? `<a href="tel:+91${esc(c.phone)}">${esc(c.phone)}</a>` : '—'}</td><td>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '—'}</td><td>${c.orders}${c.cash_orders ? ` <span class="muted small">(${c.cash_orders} cash)</span>` : ''}</td><td>${money(c.spent_paise)}</td><td>${c.coupons}</td><td>${c.whatsapp ? 'Yes' : '—'}</td><td>${c.last_order ? new Date(c.last_order).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : ''}</td><td class="small">${(c.bills || []).map(esc).join(', ')}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">No customers yet.</td></tr>';
+  const td = (label, html) => `<td data-label="${label}"><span>${html}</span></td>`;
+  $('custRows').innerHTML = list.map(c => '<tr>' + td('Name', `<b>${esc(c.name || '—')}</b>`)
+    + td('Mobile', c.phone ? `<a href="tel:+91${esc(c.phone)}">${esc(c.phone)}</a>` : '—')
+    + td('Email', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '—')
+    + td('Orders', `${c.orders}${c.cash_orders ? ` <span class="muted small">(${c.cash_orders} cash)</span>` : ''}`)
+    + td('Spent', money(c.spent_paise)) + td('Coupons', c.coupons) + td('WhatsApp', c.whatsapp ? 'Yes' : '—')
+    + td('Last order', c.last_order ? new Date(c.last_order).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '')
+    + td('Recent bills', (c.bills || []).map(esc).join(', ')) + '</tr>').join('') || '<tr><td colspan="9" class="muted">No customers yet.</td></tr>';
 }
 function tab(name) {
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== name);

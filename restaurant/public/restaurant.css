@@ -121,3 +121,14 @@ details>summary{cursor:pointer;font-weight:700;color:#f3dfb2}
 details>.grid{margin-top:12px}
 .grid.wide2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
 .dish .dishimg+div{flex:1}
+
+/* Customer list: cards on phones */
+.cardtable td a { word-break: break-all; color: inherit; text-decoration: underline; text-decoration-color: rgba(255,255,255,.35); }
+@media (max-width: 700px) {
+  .cardtable thead { display: none; }
+  .cardtable, .cardtable tbody, .cardtable tr, .cardtable td { display: block; width: 100%; }
+  .cardtable tr { border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+  .cardtable td { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border: 0; text-align: right; }
+  .cardtable td::before { content: attr(data-label); color: #9a9a9a; text-align: left; flex-shrink: 0; }
+  .cardtable td[data-label="Name"] { font-size: 1.05em; }
+}
