@@ -247,6 +247,13 @@
    <label>Evidence / reference<input name="evidence" maxlength="300"></label>
    <button type="submit">Record consent</button>
   </form>
+  <h2>Add many numbers</h2>
+  <p class="muted small">Paste mobile numbers, one per line (any format: +91 98765 43210, 9876543210…). Only add people who agreed to get Tea Hut messages.</p>
+  <form id="bulkConsent" class="grid">
+   <label style="grid-column:1/-1">Numbers<textarea id="bulkNums" rows="8" required placeholder="+91 98765 43210&#10;9123456789"></textarea></label>
+   <label>How they agreed<input id="bulkSource" required minlength="3" maxlength="120" value="Tea Hut WhatsApp group: members agreed to get messages"></label>
+   <button type="submit">Add all</button> <span id="bulkMsg" class="muted small"></span>
+  </form>
   <div class="scroll"><table class="cardtable"><thead><tr><th>Number</th><th>Role</th><th>Granted</th><th>Source</th><th>Revoked</th><th></th></tr></thead><tbody id="consentRows"></tbody></table></div>
  </section>
 </section>

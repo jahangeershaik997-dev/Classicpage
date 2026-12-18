@@ -382,6 +382,17 @@ function wire() {
       note('Offer saved. It now shows on the customer website.'); resetOffer(); await loadOffers(); } catch (e) { note(e.message, true); } };
   $('consentForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
     try { await api('consent', { action: 'grant', ...f }); ev.target.reset(); note('Consent recorded.'); loadConsents(); } catch (e) { note(e.message, true); } };
+  $('bulkConsent').onsubmit = async ev => { ev.preventDefault();
+    const nums = [...new Set($('bulkNums').value.split(/[\n,;]+/).map(x => x.replace(/\D/g, '')).filter(Boolean)
+      .map(x => x.length === 10 ? '91' + x : x.length === 11 && x[0] === '0' ? '91' + x.slice(1) : x))];
+    const good = nums.filter(x => /^91[6-9]\d{9}$/.test(x)), bad = nums.filter(x => !good.includes(x));
+    if (!good.length) return note('No valid Indian mobile numbers found.', true);
+    if (!confirm(`Add ${good.length} numbers as agreed to WhatsApp messages?` + (bad.length ? `\n${bad.length} skipped (not valid mobiles).` : ''))) return;
+    let done = 0, failed = 0;
+    for (const n of good) { try { await api('consent', { action: 'grant', recipient: n, role: 'customer', source: $('bulkSource').value.trim(), evidence: 'bulk add by owner' }); done++; } catch { failed++; }
+      $('bulkMsg').textContent = `Adding… ${done + failed}/${good.length}`; }
+    $('bulkMsg').textContent = `Added ${done}.` + (failed ? ` ${failed} failed.` : '') + (bad.length ? ` Skipped: ${bad.join(', ')}` : '');
+    if (!failed) $('bulkNums').value = ''; loadConsents(); };
   $('loginForm').onsubmit = async ev => {
     ev.preventDefault(); $('loginMsg').textContent = 'Signing in…';
     try { await auth('password', { email: $('email').value.trim(), password: $('password').value }); $('password').value = ''; await start(); }
