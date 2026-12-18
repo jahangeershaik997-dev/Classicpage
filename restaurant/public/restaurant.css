@@ -100,3 +100,10 @@ form input:focus{outline:2px solid #efd091;outline-offset:1px}
   main.orderpage{max-width:960px}
   main.orderpage #offerList{grid-template-columns:repeat(auto-fit,minmax(220px,300px));justify-content:center}
 }
+.offerlink{display:inline-block;margin-top:.35rem;font-size:.85rem;font-weight:600;color:#f0d08c}
+#offerPage .offerimg{max-height:420px;aspect-ratio:auto}
+#offerPage .offerimg{object-fit:contain;background:#000;max-height:460px}
+#offerPage h1{margin:.6rem 0 .2rem}#offerPage h2{margin-top:1.2rem}
+#offerPage .button,#opMissing .button{display:flex;align-items:center;justify-content:center;text-decoration:none;max-width:320px;min-height:48px;margin:1rem auto 0}
+header a,header a:visited{color:inherit}
+main.orderpage>p.center a{color:#f0d08c}

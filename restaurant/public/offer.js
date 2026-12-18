@@ -14,8 +14,27 @@ export function showOffer(s, offers = []) {
     add('otitle', o.title + (o.starts_on > today ? ' · starts soon' : ''));
     add('odates', fmt(o.starts_on) + ' – ' + fmt(o.ends_on));
     add('oprize', o.prize ? 'Win: ' + o.prize + (o.worth_paise != null ? ' (worth ' + rupees(o.worth_paise) + ')' : '') : o.worth_paise != null ? 'Worth ' + rupees(o.worth_paise) : '');
-    add('small pre', o.details);
+    if (o.id) { const a = document.createElement('a'); a.href = '/offer?id=' + o.id; a.className = 'offerlink'; a.textContent = 'View offer details →'; card.append(a); }
     return card;
   }));
   box.hidden = false;
 }
+
+// Offer detail page (/offer?id=N): a plain page for one offer.
+if (document.getElementById('offerPage')) (async () => {
+  const id = (/[?&]id=(\d+)/.exec(location.search) || [])[1];
+  let o;
+  try {
+    const r = await fetch('/api/restaurant/menu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' });
+    o = ((await r.json()).offers || []).find(x => String(x.id) === id);
+  } catch {}
+  if (!o) { document.getElementById('opMissing').hidden = false; return; }
+  const el = k => document.getElementById(k);
+  document.title = o.title + ' · Tea Hut by Classic Page';
+  if (o.image_url) { el('opImg').src = o.image_url; el('opImg').alt = o.title; el('opImg').hidden = false; }
+  el('opTitle').textContent = o.title;
+  el('opDates').textContent = fmt(o.starts_on) + ' – ' + fmt(o.ends_on);
+  el('opPrize').textContent = o.prize ? 'Win: ' + o.prize + (o.worth_paise != null ? ' (worth ' + rupees(o.worth_paise) + ')' : '') : o.worth_paise != null ? 'Worth ' + rupees(o.worth_paise) : '';
+  el('opDetails').textContent = o.details || '';
+  el('offerPage').hidden = false;
+})();
