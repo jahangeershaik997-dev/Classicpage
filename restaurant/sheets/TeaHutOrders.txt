@@ -6,7 +6,7 @@
  */
 const TZ = 'Asia/Kolkata';
 const TABS = {
-  Orders: ['Date', 'Time', 'Bill', 'Customer', 'Phone', 'Email', 'Items', 'Qty', 'Subtotal ₹', 'Discount ₹', 'Tax ₹', 'Amount ₹', 'Coupons', 'Source', 'Payment ID', 'Status', 'Refunded ₹'],
+  Orders: ['Date', 'Time', 'Bill', 'Customer', 'Phone', 'Email', 'Items', 'Qty', 'Subtotal ₹', 'Discount ₹', 'Tax ₹', 'Amount ₹', 'Coupons', 'Source', 'Payment ID', 'Status', 'Refunded ₹', 'Paid by'],
   Customers: ['Phone', 'Name', 'Email', 'First order', 'Last order', 'Orders', 'Total spent ₹'],
   Coupons: ['Coupon', 'Offer', 'Bill', 'Customer', 'Phone', 'Date'],
   Refunds: ['Date', 'Time', 'Bill', 'Customer', 'Refund ID', 'Amount ₹'],
@@ -27,9 +27,11 @@ function setup() {
   const daily = ss.getSheetByName('Daily') || ss.insertSheet('Daily');
   daily.clear();
   daily.getRange('A1').setFormula('=QUERY(Orders!A2:Q,"select A, count(C), sum(H), sum(L), sum(Q) where C is not null group by A order by A desc label A \'Date\', count(C) \'Orders\', sum(H) \'Items sold\', sum(L) \'Total ₹\', sum(Q) \'Refunded ₹\'",0)');
-  daily.getRange('G1:H1').setValues([['Coupons given', '']]).setFontWeight('bold');
+  daily.getRange('G1:I1').setValues([['Coupons given', 'Cash ₹', 'Online ₹']]).setFontWeight('bold');
   daily.getRange('G2').setFormula('=ARRAYFORMULA(IF(A2:A="",,COUNTIF(Coupons!F2:F,A2:A)))');
-  daily.getRange(1, 1, 1, 7).setFontWeight('bold'); daily.setFrozenRows(1);
+  daily.getRange('H2').setFormula('=ARRAYFORMULA(IF(A2:A="",,SUMIFS(Orders!L2:L,Orders!A2:A,A2:A,Orders!R2:R,"Cash")))');
+  daily.getRange('I2').setFormula('=ARRAYFORMULA(IF(A2:A="",,SUMIFS(Orders!L2:L,Orders!A2:A,A2:A,Orders!R2:R,"Online")))');
+  daily.getRange(1, 1, 1, 9).setFontWeight('bold'); daily.setFrozenRows(1);
   const items = ss.getSheetByName('Items') || ss.insertSheet('Items');
   items.clear();
   items.getRange('A1').setValue('Per day').setFontWeight('bold');
@@ -82,7 +84,7 @@ function addOrder(ss, d) {
   const date = day(b.paid_at), qty = items.reduce((a, i) => a + Number(i.qty || 0), 0);
   ss.getSheetByName('Orders').appendRow([date, time(b.paid_at), txt(b.number), txt(c.name), txt(c.phone), txt(c.email),
     txt(items.map(i => i.qty + ' × ' + i.name).join(', ')), qty, rs(b.subtotal), rs(b.discount), rs(b.tax), rs(b.amount),
-    txt(coupons.map(k => k.code).join(' ')), txt(c.source || ''), txt(b.payment_id || d.payment_id || ''), 'Paid', 0]);
+    txt(coupons.map(k => k.code).join(' ')), txt(c.source || ''), txt(b.payment_id || d.payment_id || ''), 'Paid', 0, c.pay_method === 'cash' ? 'Cash' : 'Online']);
   const lines = ss.getSheetByName('ItemLines');
   items.forEach(i => lines.appendRow([date, txt(b.number), txt(i.name), Number(i.qty || 0), rs(i.amount)]));
   const cs = ss.getSheetByName('Coupons');

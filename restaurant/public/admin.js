@@ -112,6 +112,7 @@ function preview() {
     v = Math.min(v, d.max_discount_paise || v, sub - 1);
     if (v > best) { best = v; name = d.name; }
   }
+  cartTotal = lines.length ? sub - best : 0; showChange();
   $('preview').textContent = lines.length ? `${qty} item(s) · subtotal ${money(sub)}${best ? ' · ' + name + ' −' + money(best) : ''} · estimated total ${money(sub - best)}${catalog.settings.prices_include_tax ? ' (tax included)' : ' + tax'}` : 'Choose quantities to build the bill.';
 }
 
@@ -129,6 +130,35 @@ function showIssued(r) {
   $('issuedAmt').textContent = (r.amount_paise ? money(r.amount_paise) + ' · ' : '') + 'link valid until ' + when(r.expires_at);
   $('issuedLink').value = r.link;
   drawQr(r.link);
+}
+
+let cartTotal = 0;
+function showChange() {
+  const got = Math.round(Number($('cGot')?.value || 0) * 100);
+  $('change').textContent = !cartTotal || !got ? '' : got < cartTotal ? `Short by ${money(cartTotal - got)}` : `Give back ${money(got - cartTotal)}`;
+}
+async function cashPaid() {
+  const lines = cartLines();
+  if (!lines.length) return note('Add at least one item.', true);
+  const got = $('cGot').value === '' ? null : Math.round(Number($('cGot').value) * 100);
+  if (!confirm(`Mark this bill as PAID IN CASH (about ${money(cartTotal)})?`)) return;
+  $('cashPaid').disabled = true;
+  try {
+    const b = await api('bill/cash', { lines: lines.map(({ item_id, qty }) => ({ item_id, qty })), discount_id: num($('discount').value),
+      table_label: $('table').value, note: $('note').value, customer_name: $('cName').value, customer_phone: $('cPhone').value,
+      customer_email: $('cEmail').value, cash_received_paise: got });
+    $('issued').hidden = true;
+    const d = $('cashDone'); d.hidden = false;
+    d.innerHTML = `<p><b>${esc(b.number)}</b> · <span class="chip paid">paid in cash</span> · <b>${money(b.amount_paise)}</b></p>
+      ${b.cash_received_paise != null ? `<p>Received ${money(b.cash_received_paise)} · <b>give back ${money(b.cash_received_paise - b.amount_paise)}</b></p>` : ''}
+      ${b.coupons?.length ? `<p>Coupons: <b>${esc(b.coupons.join(', '))}</b></p>` : '<p class="muted small">No coupons for this bill.</p>'}
+      <button class="ghost small" type="button" id="cashReceipt">Download / print receipt</button>`;
+    $('cashReceipt').onclick = () => receiptDownload(b);
+    note('Cash bill saved.');
+    document.querySelectorAll('[data-item]').forEach(i => i.value = 0);
+    for (const k of ['cName', 'cPhone', 'cEmail', 'cGot']) $(k).value = '';
+    preview();
+  } catch (e) { note(e.message, true); } finally { $('cashPaid').disabled = false; }
 }
 
 async function issue() {
@@ -153,7 +183,7 @@ async function loadBills() {
   const r = await api('bills?' + p);
   $('count').textContent = `${r.total} bill(s)`;
   $('billRows').innerHTML = r.rows.map(b => `<tr><td>${esc(b.number)}${b.coupons?.length ? '<div class="small">Coupons <b>' + esc(b.coupons.join(', ')) + '</b></div>' : ''}${b.customer_name ? '<div class="small">' + esc(b.customer_name) + (b.customer_phone ? ' · ' + esc(b.customer_phone) : '') + '</div>' : ''}${b.table_label ? '<div class="muted small">' + esc(b.table_label) + '</div>' : ''}${b.needs_attention ? '<div class="warn small">⚠ ' + esc(b.needs_attention) + '</div>' : ''}</td>
-    <td><span class="chip ${esc(b.status)}">${esc(b.status.replace('_', ' '))}</span></td><td>${when(b.created_at)}</td><td>${money(b.amount_paise)}</td>
+    <td><span class="chip ${esc(b.status)}">${esc(b.status.replace('_', ' '))}</span>${b.paid_at ? `<div class="small">${b.pay_method === 'cash' ? '💵 Cash' : '💳 Online'}</div>` : ''}</td><td>${when(b.created_at)}</td><td>${money(b.amount_paise)}</td>
     <td>${b.refunded_paise ? money(b.refunded_paise) : '—'}</td><td class="small">${Object.entries(b.notifications || {}).map(([k, v]) => `<span class="chip ${esc(k)}">${esc(k)} ${v}</span>`).join(' ') || '—'}</td>
     <td><button class="ghost small" data-bill="${b.id}" type="button">Open</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No bills match.</td></tr>';
   $('prev').disabled = offset === 0; $('next').disabled = offset + PAGE >= r.total;
@@ -169,6 +199,7 @@ async function openBill(id) {
   <tr><td>Subtotal</td><td>${money(b.subtotal)}</td></tr>${b.discount ? `<tr><td>Discount · ${esc(b.discount_name)}</td><td>−${money(b.discount)}</td></tr>` : ''}
   ${b.tax_lines.map(t => `<tr><td>${esc(t.name)} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (incl.)' : ''}</td><td>${money(t.amount)}</td></tr>`).join('')}
   <tr><td><b>Total</b></td><td><b>${money(b.amount_paise)}</b></td></tr>${b.refunded_paise ? `<tr><td>Refunded</td><td>${money(b.refunded_paise)}</td></tr>` : ''}</table>
+  ${b.pay_method === 'cash' ? `<p><span class="chip paid">💵 Paid in cash</span>${b.cash_received_paise != null ? ' · received ' + money(b.cash_received_paise) + ' · change ' + money(b.cash_received_paise - b.amount_paise) : ''}</p>` : ''}
   <h2>Payments</h2>${b.payments.map(p => `<p class="small"><span class="chip ${esc(p.status)}">${esc(p.status)}</span> ${esc(p.payment_id)} · ${money(p.amount_paise)} · ${esc(p.method || '')} ${p.error_description ? '· ' + esc(p.error_description) : ''}</p>`).join('') || '<p class="muted small">None yet.</p>'}
   <h2>Refunds</h2>${b.refunds.map(r => `<p class="small"><span class="chip ${esc(r.status === 'processed' ? 'refunded' : r.status)}">${esc(r.status)}</span> ${esc(r.refund_id)} · ${money(r.amount_paise)}</p>`).join('') || '<p class="muted small">None. Refunds are issued from the Razorpay dashboard and tracked here automatically.</p>'}
   <h2>Receipts</h2>${b.notifications.map(n => `<p class="small"><span class="chip ${esc(n.status)}">${esc(n.status)}</span> ${esc(n.kind.replace('_', ' '))} · ${esc(n.channel)} → ${esc(n.role)} ${esc(n.recipient)} · tries ${n.attempts}${n.last_error ? ' · ' + esc(n.last_error) : ''} ${['failed', 'dead'].includes(n.status) ? `<button class="ghost small" data-retry="${n.id}" type="button">Retry</button>` : ''}</p>`).join('') || '<p class="muted small">None.</p>'}
@@ -180,11 +211,12 @@ async function openBill(id) {
 }
 
 function receiptDownload(b) {
-  const lines = [LABEL, b.restaurant?.name || 'Tea Hut by Classic Page', 'Bill ' + b.number + ' · ' + when(b.created_at), '',
+  const lines = [b.pay_method === 'cash' ? '' : LABEL, b.restaurant?.name || 'Tea Hut by Classic Page', 'Bill ' + b.number + ' · ' + when(b.created_at), '',
     ...b.items.map(i => `${i.qty} × ${i.name} @ ${money(i.unit)} = ${money(i.amount)}`), '', 'Subtotal ' + money(b.subtotal),
     ...(b.discount ? ['Discount (' + b.discount_name + ') -' + money(b.discount)] : []),
     ...b.tax_lines.map(t => `${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''} ${money(t.amount)}`),
-    'Total ' + money(b.amount_paise), b.payment_id ? (LABEL ? 'Test payment ' : 'Payment ') + b.payment_id : 'Unpaid', b.refunded_paise ? 'Refunded ' + money(b.refunded_paise) : '',
+    'Total ' + money(b.amount_paise), b.pay_method === 'cash' && b.paid_at ? 'Paid in cash' + (b.cash_received_paise != null ? ' · received ' + money(b.cash_received_paise) + ' · change ' + money(b.cash_received_paise - b.amount_paise) : '') : b.payment_id ? (LABEL ? 'Test payment ' : 'Payment ') + b.payment_id : 'Unpaid',
+    b.coupons?.length ? 'Coupons: ' + b.coupons.join(', ') : '', b.refunded_paise ? 'Refunded ' + money(b.refunded_paise) : '',
     '', LABEL].filter((v, i, all) => v || (i > 0 && i < all.length - 1));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/plain' }));
@@ -196,9 +228,9 @@ async function runReport() {
   if ($('rfrom').value) p.set('from', $('rfrom').value); if ($('rto').value) p.set('to', $('rto').value);
   const r = await api('report?' + p);
   const sum = k => r.rows.reduce((a, x) => a + Number(x[k] || 0), 0);
-  $('kpis').innerHTML = [['Paid bills', sum('paid_bills')], ['Gross', money(sum('gross_paise'))], ['Refunded', money(sum('refunded_paise'))],
+  $('kpis').innerHTML = [['Paid bills', sum('paid_bills')], ['Gross', money(sum('gross_paise'))], ['Cash', money(sum('cash_paise'))], ['Online', money(sum('online_paise'))], ['Refunded', money(sum('refunded_paise'))],
     ['Net', money(sum('net_paise'))], ['Needs attention', r.open_attention]].map(([k, v]) => `<div class="kpi">${k}<b>${v}</b></div>`).join('');
-  $('reportRows').innerHTML = r.rows.map(x => `<tr><td>${esc(x.period)}</td><td>${x.paid_bills}</td><td>${money(x.gross_paise)}</td><td>${money(x.discount_paise)}</td><td>${money(x.tax_paise)}</td><td>${money(x.refunded_paise)}</td><td>${money(x.net_paise)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No paid bills in this range.</td></tr>';
+  $('reportRows').innerHTML = r.rows.map(x => `<tr><td>${esc(x.period)}</td><td>${x.paid_bills}</td><td>${money(x.gross_paise)}</td><td>${money(x.cash_paise)}</td><td>${money(x.online_paise)}</td><td>${money(x.discount_paise)}</td><td>${money(x.tax_paise)}</td><td>${money(x.refunded_paise)}</td><td>${money(x.net_paise)}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">No paid bills in this range.</td></tr>';
 }
 
 let offers = [];
@@ -239,7 +271,8 @@ async function save(route, body, done = 'Saved.') {
 function wire() {
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
   $('signout').onclick = signOut;
-  $('issue').onclick = issue;
+  $('issue').onclick = () => { $('cashDone').hidden = true; issue(); };
+  $('cashPaid').onclick = cashPaid; $('cGot').oninput = showChange;
   $('copyLink').onclick = () => navigator.clipboard?.writeText($('issuedLink').value).then(() => note('Link copied.'));
   $('printQr').onclick = () => { const w = window.open('', '_blank', 'noopener=no'); if (!w) return;
     w.document.write(`<title>${esc($('issuedNo').textContent)}</title><p style="font:bold 18px Arial;text-align:center">${esc($('issuedNo').textContent)}${LABEL ? '<br>' + LABEL : ''}</p><img style="display:block;margin:auto;width:300px" src="${$('qr').toDataURL()}">`);

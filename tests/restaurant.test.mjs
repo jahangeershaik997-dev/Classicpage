@@ -447,3 +447,21 @@ t('coupon series: owner switches A to B with a limit; each series numbers from 1
   await h.adminCall('settings', { coupon_prefix: 'A', coupon_limit: 10000 });
   assert.deepEqual(await payBowls(1), ['A3']);        // back to A continues after A2, never reuses a code
 });
+
+t('cash payment: owner marks a bill paid in cash; coupons issued, no customer invoice, cash shown in reports', async () => {
+  const h = await setup();
+  const r = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 3 }], customer_name: 'Ravi', customer_phone: '+91 98765 43210',
+    customer_email: 'ravi@example.org', cash_received_paise: 150000 });
+  assert.equal(r.code, 201, JSON.stringify(r));
+  assert.equal(r.status, 'paid'); assert.equal(r.pay_method, 'cash'); assert.equal(r.amount_paise, 121500);
+  assert.equal(r.cash_received_paise, 150000); assert.equal(r.coupons.length, 3);
+  assert.equal(r.customer_phone, '9876543210');
+  const roles = (await sql(`select role from restaurant.notifications where bill_id = $1`, [r.id])).rows.map(x => x.role);
+  assert.ok(!roles.includes('customer'), 'no customer invoice for cash bills');
+  const low = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], cash_received_paise: 10000 });
+  assert.equal(low.code, 400); assert.equal(low.error, 'cash_too_low');
+  const rep = await h.adminCall('report?bucket=day');
+  assert.equal(rep.rows.at(-1).cash_paise, 121500); assert.equal(rep.rows.at(-1).online_paise, 0);
+  const list = await h.adminCall('bills');
+  assert.equal(list.rows[0].pay_method, 'cash');
+});

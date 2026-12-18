@@ -20,6 +20,7 @@ export const MESSAGES = {
   method_not_allowed: 'This action is not supported.',
   too_large: 'The request was too large.',
   not_configured: 'Online ordering is not available right now. Please try again later.',
+  cash_too_low: 'Cash received is less than the bill total.',
   shop_closed: 'Sorry, we are not taking online orders right now. Please check back soon.',
   sold_out: 'Sorry, one of the items you chose is sold out. Please remove it and try again.',
   too_many_items: 'That is more items than we can take in one online order. Please reduce the quantity.',

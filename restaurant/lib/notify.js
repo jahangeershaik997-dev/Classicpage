@@ -55,7 +55,7 @@ async function sendSheets(env, n) {
     bill: { number: b.number, created_at: b.created_at, paid_at: b.paid_at, subtotal: b.subtotal, discount: b.discount,
       tax: b.tax, amount: b.amount_paise, refunded: b.refunded_paise, currency: b.currency, status: b.status,
       payment_id: b.payment, tax_lines: b.tax_lines },
-    customer: { name: b.customer_name || '', phone: n.sheet?.customer_phone || '', email: n.sheet?.customer_email || '', source: n.sheet?.source || b.source || '' },
+    customer: { name: b.customer_name || '', phone: n.sheet?.customer_phone || '', email: n.sheet?.customer_email || '', source: n.sheet?.source || b.source || '', pay_method: n.sheet?.pay_method || 'online' },
     coupons: n.sheet?.coupons || [],
     items: (b.items || []).map(i => ({ name: i.name, category: i.category, qty: i.qty, unit: i.unit, amount: i.amount })),
     refund: n.refund_id ? { id: n.refund_id, amount: n.refund_amount } : null,

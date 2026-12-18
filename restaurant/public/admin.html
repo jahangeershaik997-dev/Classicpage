@@ -49,7 +49,14 @@
    <label>Note<input id="note" maxlength="200"></label>
   </div>
   <p id="preview" class="muted"></p>
-  <button id="issue" type="button">Create bill and private link</button>
+  <details id="cashBox"><summary>Customer paying cash? (optional details + change)</summary><div class="grid">
+   <label>Customer name (optional)<input id="cName" maxlength="80"></label>
+   <label>Mobile (optional)<input id="cPhone" maxlength="20" inputmode="tel" placeholder="10-digit mobile"></label>
+   <label>Email (optional)<input id="cEmail" type="email" maxlength="160"></label>
+   <label>Cash received (₹)<input id="cGot" type="number" min="0" step="1" placeholder="e.g. 500"></label>
+  </div><p id="change" class="offer" style="font-size:1.2rem;margin:.5rem 0"></p></details>
+  <div class="row"><button id="cashPaid" type="button">Paid in cash</button><button id="issue" class="ghost" type="button">Create online payment link</button></div>
+  <div id="cashDone" hidden class="panel"></div>
   <div id="issued" hidden class="panel">
    <p><b id="issuedNo"></b> · <span id="issuedAmt"></span></p>
    <label>Private checkout link (shown once — share only with this customer)<input id="issuedLink" readonly></label>
@@ -76,7 +83,7 @@
    <label>From<input id="rfrom" type="date"></label><label>To<input id="rto" type="date"></label></div>
   <button id="runReport" class="small" type="button" style="margin:12px 0">Run report</button>
   <div id="kpis" class="kpis"></div>
-  <div class="scroll"><table><thead><tr><th>Period (IST)</th><th>Paid bills</th><th>Gross</th><th>Discounts</th><th>Tax</th><th>Refunded</th><th>Net</th></tr></thead><tbody id="reportRows"></tbody></table></div>
+  <div class="scroll"><table><thead><tr><th>Period (IST)</th><th>Paid bills</th><th>Gross</th><th>Cash</th><th>Online</th><th>Discounts</th><th>Tax</th><th>Refunded</th><th>Net</th></tr></thead><tbody id="reportRows"></tbody></table></div>
  </section>
 
  <section data-panel="menu" class="panel" hidden>

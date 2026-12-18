@@ -7,7 +7,7 @@ export async function dailySummary(env, deps) {
   const s = await rpc(env, 'rt_daily_summary_due', {});
   if (!s) return;
   const lines = [`${s.name || 'Tea Hut'} — sales for ${s.date}`, '', `Paid orders: ${s.paid_bills}`, `Items sold: ${s.items}`,
-    `Total received: ${rupees(s.gross_paise)}`, `Coupons given: ${s.coupons}`, `Online orders placed: ${s.online_orders}`, '',
+    `Total received: ${rupees(s.gross_paise)}`, `  Cash: ${rupees(s.cash_paise)}`, `  Online: ${rupees(s.online_paise)}`, `Coupons given: ${s.coupons}`, `Online orders placed: ${s.online_orders}`, '',
     'Open the CRM for details: https://classicpage.in/admin'];
   const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   await deps.sendMail(env, { to: env.OWNER_EMAIL, subject: `Daily sales ${s.date}: ${rupees(s.gross_paise)} from ${s.paid_bills} orders`,

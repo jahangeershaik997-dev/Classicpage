@@ -1,5 +1,5 @@
 import { check, fail, reply, timedFetch, UUID, AppError } from './http.js';
-import { DB_TIMEOUT_MS, rateLimit } from './config.js';
+import { DB_TIMEOUT_MS, rateLimit, notificationCandidates } from './config.js';
 import { rpc } from './db.js';
 
 // Owner CRM API. Authentication: Supabase Auth of the restaurant TEST project (Bearer access token).
@@ -116,6 +116,14 @@ export async function admin(env, request, url, data, deps) {
         table_label: str(body.table_label, 40), note: str(body.note, 200) } });
       return reply({ ...issued, link: url.origin + '/teahut#' + issued.token }, 201);
     }
+    case 'POST bill/cash': {
+      check(Array.isArray(body.lines) && body.lines.length >= 1 && body.lines.length <= 50, 'invalid_lines');
+      return reply(await rpc(env, 'rt_admin_cash_bill', { ...a, p: {
+        lines: body.lines.map(l => ({ item_id: int(l?.item_id, 1, 2 ** 31), qty: int(l?.qty, 1, 99) })),
+        discount_id: optInt(body.discount_id, 1, 2 ** 31), table_label: str(body.table_label, 40), note: str(body.note, 200),
+        customer_name: str(body.customer_name, 80), customer_phone: str(body.customer_phone, 20), customer_email: str(body.customer_email, 160),
+        cash_received_paise: optInt(body.cash_received_paise, 0, 100000000) }, p_notify: notificationCandidates(env) }), 201);
+    }
     case 'GET bills': {
       const f = filters(url.searchParams);
       return reply(await rpc(env, 'rt_admin_bills', { ...a, p: { ...f,
@@ -158,8 +166,8 @@ export async function admin(env, request, url, data, deps) {
         rows.push(...(page?.rows || []));
         if (!page || page.rows.length < 500) break;
       }
-      const head = ['Bill', 'Coupons', 'Customer', 'Phone', 'Status', 'Created (UTC)', 'Paid (UTC)', 'Amount INR', 'Refunded INR', 'Payment ID', 'Table', 'Attention'];
-      const csv = [head, ...rows.map(r => [r.number, (r.coupons || []).join(' '), r.customer_name, r.customer_phone, r.status, r.created_at, r.paid_at, rupees(r.amount_paise), rupees(r.refunded_paise),
+      const head = ['Bill', 'Coupons', 'Customer', 'Phone', 'Paid by', 'Status', 'Created (UTC)', 'Paid (UTC)', 'Amount INR', 'Refunded INR', 'Payment ID', 'Table', 'Attention'];
+      const csv = [head, ...rows.map(r => [r.number, (r.coupons || []).join(' '), r.customer_name, r.customer_phone, r.status === 'open' || r.status === 'expired' || r.status === 'revoked' ? '' : r.pay_method === 'cash' ? 'Cash' : 'Online', r.status, r.created_at, r.paid_at, rupees(r.amount_paise), rupees(r.refunded_paise),
         r.payment_id, r.table_label, r.needs_attention])].map(r => r.map(cell).join(',')).join('\r\n');
       return new Response('\ufeff' + csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
         'Content-Disposition': 'attachment; filename="restaurant-bills.csv"', 'X-Content-Type-Options': 'nosniff' } });
