@@ -5,17 +5,17 @@ This is a separate test Worker and page in the existing repository. The original
 ## Setup
 
 1. In Razorpay Test Mode, revoke the previously shared key pair and generate a fresh pair. Use a new, distinct webhook signing secret. Never supply live credentials.
-2. In a separate, empty Supabase project, run restaurant/setup.sql once as the database administrator. Use its HTTPS project URL and server-only Supabase secret key. The menu and rules are examples. Bills snapshot prices when issued. A subtotal of INR 500 or more gets 10% off. The example tax is 5% after discount. Replace test assumptions with the restaurant's own approved rules before any future release.
+2. In a separate, empty Supabase project, run restaurant/setup.sql once as the database administrator. Use its HTTPS project URL and server-only Supabase secret key. For a sandbox already initialized with the original tea menu, run restaurant/upgrade-bowls.sql instead of setup.sql. Bills snapshot prices when issued. Chicken, paneer and veg rice bowls are INR 450 each including tax. Three or more bowls in any combination get 10% off the whole bill. The included test tax is calculated as 5/105 of the discounted total. Replace test assumptions with the restaurant's own approved rules before any future release.
 3. Create a local ignored .dev.vars file in the repository root. Set RESTAURANT_TEST_DB_URL (no trailing slash), RESTAURANT_TEST_DB_SECRET, RAZORPAY_KEY_ID (rzp_test_ prefix), RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET. RAZORPAY_MODE is pinned to test in wrangler.restaurant.toml. Do not load the production environment. For a hosted sandbox, configure corresponding secrets on the isolated test Worker only.
 4. Run node --test tests/restaurant.test.mjs with Node 24 and then npx wrangler dev --config wrangler.restaurant.toml --port 8787. Use this configuration only. No production deployment is required.
 5. In the test SQL editor issue a private bill link using the following query.
 
 ~~~sql
 select 'http://localhost:8787/restaurant#' ||
-  public.issue_restaurant_test_bill('{"tea":2,"dosa":4}'::jsonb)::text as private_link;
+  public.issue_restaurant_test_bill('{"chicken":1,"paneer":1,"veg":1}'::jsonb)::text as private_link;
 ~~~
 
-Open the result in your browser. Expect INR 560 subtotal, 56 discount, 25.20 tax and 529.20 total. Try closing Checkout first. Reopen the same bill and complete the sandbox flow. Use Check payment status to fetch the latest stored result. Paid bills have a printable TEST — NO REAL PAYMENT receipt.
+Open the result in your browser. Expect INR 1350 subtotal, 135 discount, 57.86 included tax and 1215 total. Try closing Checkout first. Reopen the same bill and complete the sandbox flow. Use Check payment status to fetch the latest stored result. Paid bills have a printable TEST — NO REAL PAYMENT receipt.
 
 6. For webhook testing, use an isolated HTTPS test origin or a tunnel exposing only POST /api/razorpay/webhook. Register payment.captured and order.paid under Test Mode with the same webhook secret. Use automatic capture in the sandbox. Check that a dropped browser callback still results in a paid bill. If capture is delayed and no webhook arrives, the bill remains pending. Inspect Razorpay test events and replay the signed event before attempting payment again.
 
@@ -40,12 +40,20 @@ begin;
 do $$
 declare t uuid; b public.restaurant_test_bills;
 begin
- t := public.issue_restaurant_test_bill('{"tea":2,"dosa":4}');
+ t := public.issue_restaurant_test_bill('{"chicken":1,"paneer":1,"veg":1}');
  select * into strict b from public.restaurant_test_bills
  where token_hash=encode(sha256(convert_to(t::text,'UTF8')),'hex');
- if b.amount_paise<>52920 or b.tax<>2520 or b.discount<>5600 then
+ if b.amount_paise<>121500 or b.tax<>5786 or b.discount<>13500 then
    raise exception 'Unexpected totals';
  end if;
+ for n in 1..4 loop
+   t := public.issue_restaurant_test_bill(jsonb_build_object('veg',n));
+   select * into strict b from public.restaurant_test_bills
+   where token_hash=encode(sha256(convert_to(t::text,'UTF8')),'hex');
+   if b.amount_paise <> (array[45000,90000,121500,162000])[n] then
+     raise exception 'Wrong price for % bowls', n;
+   end if;
+ end loop;
 end $$;
 rollback;
 ~~~

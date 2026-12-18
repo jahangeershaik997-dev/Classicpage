@@ -38,7 +38,7 @@ async function db(env, where, patch) {
 }
 function view(b) {
   const {items,subtotal,discount,tax,amount_paise,currency,state}=b;
-  return {number:'TEST-'+b.bill_no,items,subtotal,discount,tax,amount_paise,currency,state,
+  return {taxIncluded:b.tax_included===true,number:'TEST-'+b.bill_no,items,subtotal,discount,tax,amount_paise,currency,state,
     receiptLabel, payment:state==='paid'?b.payment_id:undefined};
 }
 async function create(env,b) {
@@ -124,7 +124,7 @@ export async function checkout(request,env,ctx,mail) {
 export function receipt(b) {
   const money=n=>'INR '+(n/100).toFixed(2);
   return [receiptLabel,'Bill TEST-'+b.bill_no,...b.items.map(i=>i.qty+' × '+i.name+'  '+money(i.unit*i.qty)),
-    'Subtotal '+money(b.subtotal),'Discount '+money(b.discount),'Tax '+money(b.tax),
+    'Subtotal '+money(b.subtotal),'Discount '+money(b.discount),(b.tax_included?'Tax included ':'Tax ')+money(b.tax),
     'Total '+money(b.amount_paise),'Test payment '+b.payment_id].join('\n');
 }
 async function notify(env,b,mail) {

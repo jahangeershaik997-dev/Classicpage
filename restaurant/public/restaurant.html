@@ -19,7 +19,7 @@ button:disabled{opacity:.55}#refresh{background:transparent;color:#eed197}#statu
 </style></head><body><main><header>CLASSIC PAGE</header><article>
 <small>TEST — NO REAL PAYMENT</small><h1>Restaurant bill</h1><div id="number"></div>
 <section id="details" hidden><table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody></tbody></table>
-<dl><dt>Subtotal</dt><dd></dd><dt>Discount</dt><dd></dd><dt>Tax</dt><dd></dd><dt>Total</dt><dd></dd></dl></section>
+<dl><dt>Subtotal</dt><dd></dd><dt>Discount</dt><dd></dd><dt id="taxLabel">Tax</dt><dd></dd><dt>Total</dt><dd></dd></dl></section>
 <p id="status" role="status">Loading bill…</p><button hidden id="pay">Pay in test mode</button>
 <button hidden id="refresh">Check payment status</button><button hidden id="print">Print test receipt</button>
 </article></main><script type="module" src="/restaurant.js"></script></body></html>

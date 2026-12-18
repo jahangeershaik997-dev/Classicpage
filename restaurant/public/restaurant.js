@@ -18,6 +18,7 @@ function show(b) {
     for(const v of [item.name,item.qty,money(item.unit),money(item.unit*item.qty)])row.insertCell().textContent=v;
   }
   document.querySelectorAll('dd').forEach((cell,i)=>cell.textContent=money([b.subtotal,-b.discount,b.tax,b.amount_paise][i]));
+  el('taxLabel').textContent=b.taxIncluded?'Tax included':'Tax';
   el('details').hidden=false;
   paid=b.state==='paid';
   pay.hidden=paid||b.state==='creating';
