@@ -62,7 +62,7 @@ function tab(name) {
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== name);
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
   note('');
-  ({ bills: loadBills, reports: runReport, consents: loadConsents })[name]?.().catch(e => note(e.message, true));
+  ({ bills: loadBills, reports: runReport, consents: loadConsents, offers: loadOffers })[name]?.().catch(e => note(e.message, true));
 }
 
 const formData = form => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, v === 'true' ? true : v === 'false' ? false : v]));
@@ -198,6 +198,19 @@ async function runReport() {
   $('reportRows').innerHTML = r.rows.map(x => `<tr><td>${esc(x.period)}</td><td>${x.paid_bills}</td><td>${money(x.gross_paise)}</td><td>${money(x.discount_paise)}</td><td>${money(x.tax_paise)}</td><td>${money(x.refunded_paise)}</td><td>${money(x.net_paise)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No paid bills in this range.</td></tr>';
 }
 
+let offers = [];
+const day = d => new Date(d + 'T00:00:00+05:30').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+async function loadOffers() {
+  offers = await api('offers');
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  $('offerRows').innerHTML = offers.map(o => {
+    const status = !o.active ? 'Hidden' : o.ends_on < today ? 'Ended' : o.starts_on > today ? 'Upcoming' : 'Running now';
+    return `<tr><td>${esc(o.title)}</td><td>${day(o.starts_on)} – ${day(o.ends_on)}</td><td>${esc(o.prize || '—')}</td><td>${o.worth_paise != null ? money(o.worth_paise) : '—'}</td><td>${status}</td><td>${o.coupons}</td>
+      <td><button class="ghost small" data-edit-offer="${o.id}" type="button">Edit</button> <button class="ghost small" data-del-offer="${o.id}" type="button">Delete</button></td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="muted">No offers yet. Add one below.</td></tr>';
+}
+function resetOffer() { $('offerForm').reset(); $('offerForm').id.value = ''; $('offerFormTitle').textContent = 'Add an offer'; }
+
 async function loadConsents() {
   const rows = await api('consents');
   $('consentRows').innerHTML = rows.map(c => `<tr><td>${esc(c.recipient)}</td><td>${esc(c.role)}</td><td>${when(c.granted_at)}</td><td>${esc(c.source)}</td><td>${c.revoked_at ? when(c.revoked_at) + ' · ' + esc(c.revoke_source || '') : '—'}</td><td>${c.revoked_at ? '' : `<button class="ghost small" data-revoke-consent="${esc(c.recipient)}" type="button">Revoke</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No consent recorded.</td></tr>';
@@ -240,6 +253,12 @@ function wire() {
       else if (d.editCat) { const c = catalog.categories.find(x => String(x.id) === d.editCat); fill($('catForm'), { ...c, active: String(c.active) }); }
       else if (d.editTax) { const x = catalog.taxes.find(y => String(y.id) === d.editTax); fill($('taxForm'), { ...x, active: String(x.active) }); $('taxForm').code.readOnly = true; }
       else if (d.editDisc) { const x = catalog.discounts.find(y => String(y.id) === d.editDisc); fill($('discForm'), { ...x, active: String(x.active), auto_apply: String(x.auto_apply) }); }
+      else if (d.editOffer) { const o = offers.find(x => String(x.id) === d.editOffer);
+        fill($('offerForm'), { ...o, worth: o.worth_paise != null ? o.worth_paise / 100 : '', active: String(o.active) });
+        $('offerFormTitle').textContent = 'Edit offer: ' + o.title; $('offerForm').scrollIntoView({ behavior: 'smooth' }); }
+      else if (d.delOffer) { if (!confirm('Delete this offer?')) return;
+        const r = await api('offer/delete', { id: Number(d.delOffer) });
+        note(r.outcome === 'turned_off' ? 'This offer already has coupons, so it was hidden instead of deleted.' : 'Offer deleted.'); await loadOffers(); }
       else if (d.revokeConsent) { await api('consent', { action: 'revoke', recipient: d.revokeConsent }); loadConsents(); }
     } catch (e) { note(e.message, true); }
   });
@@ -254,6 +273,11 @@ function wire() {
       min_subtotal_paise: num(f.min_subtotal_paise), auto_apply: f.auto_apply, active: f.active }).then(() => ev.target.reset()); };
   $('settingsForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
     save('settings', { ...f, bill_validity_minutes: num(f.bill_validity_minutes), coupon_limit: num(f.coupon_limit) }, 'Restaurant details saved.'); };
+  $('offerNew').onclick = resetOffer;
+  $('offerForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
+    try { await api('offer', { id: num(f.id), title: f.title, starts_on: f.starts_on, ends_on: f.ends_on, prize: f.prize, details: f.details,
+        worth_paise: f.worth === '' ? null : Math.round(Number(f.worth) * 100), active: f.active });
+      note('Offer saved. It now shows on the customer website.'); resetOffer(); await loadOffers(); } catch (e) { note(e.message, true); } };
   $('consentForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
     try { await api('consent', { action: 'grant', ...f }); ev.target.reset(); note('Consent recorded.'); loadConsents(); } catch (e) { note(e.message, true); } };
   $('loginForm').onsubmit = async ev => {

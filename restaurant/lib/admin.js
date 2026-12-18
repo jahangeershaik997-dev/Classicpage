@@ -1,4 +1,4 @@
-import { check, fail, reply, timedFetch, UUID } from './http.js';
+import { check, fail, reply, timedFetch, UUID, AppError } from './http.js';
 import { DB_TIMEOUT_MS, rateLimit } from './config.js';
 import { rpc } from './db.js';
 
@@ -46,6 +46,16 @@ export async function admin(env, request, url, data, deps) {
   switch (`${request.method} ${route}`) {
     case 'GET session': return reply({ display_name: who.display_name, email: who.email, role: who.role });
     case 'GET catalog': return reply(await rpc(env, 'rt_admin_catalog', a));
+    case 'GET offers': return reply(await rpc(env, 'rt_admin_offers', a));
+    case 'POST offer': {
+      const d = /^\d{4}-\d{2}-\d{2}$/;
+      const p = { id: optInt(body.id, 1, 2 ** 53), title: str(body.title, 120), starts_on: str(body.starts_on, 10, d), ends_on: str(body.ends_on, 10, d),
+        prize: str(body.prize, 300), worth_paise: optInt(body.worth_paise, 0, 1000000000), details: str(body.details, 1000), active: bool(body.active) };
+      if (!p.title || !p.starts_on || !p.ends_on) throw new AppError('validation_failed', 400, 'Enter the offer name, start date and end date.');
+      if (p.ends_on < p.starts_on) throw new AppError('validation_failed', 400, 'The end date must be on or after the start date.');
+      return reply(await rpc(env, 'rt_admin_save_offer', { ...a, p }));
+    }
+    case 'POST offer/delete': return reply(await rpc(env, 'rt_admin_delete_offer', { ...a, p_id: optInt(body.id, 1, 2 ** 53) }));
     case 'GET coupons': return reply(await rpc(env, 'rt_admin_coupon_series', a));
     case 'POST settings': return reply(await rpc(env, 'rt_admin_save_settings', { ...a, p: {
       restaurant_name: str(body.restaurant_name, 120), legal_name: str(body.legal_name, 160), address: str(body.address, 400),

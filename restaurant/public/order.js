@@ -83,7 +83,7 @@ el('form').onsubmit = async e => {
     const cfg = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json().catch(() => ({}));
     if (cfg.mode === 'live') { document.querySelectorAll('.testonly').forEach(e => e.remove()); document.querySelectorAll('.liveonly').forEach(e => { e.hidden = false; }); }
     menu = await post('menu', {});
-    showOffer(menu.restaurant);
+    showOffer(menu.restaurant, menu.offers || []);
     render();
   } catch (err) { el('menu').replaceChildren(); message(err.message, 'bad'); }
 })();

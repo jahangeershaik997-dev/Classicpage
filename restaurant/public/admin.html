@@ -34,7 +34,7 @@
  <nav class="tabs" role="tablist">
   <button data-tab="new" type="button">New bill</button><button data-tab="bills" type="button">Bills</button>
   <button data-tab="reports" type="button">Reports</button><button data-tab="menu" type="button">Menu</button>
-  <button data-tab="pricing" type="button">Taxes &amp; discounts</button><button data-tab="settings" type="button">Restaurant</button>
+  <button data-tab="pricing" type="button">Taxes &amp; discounts</button><button data-tab="offers" type="button">Offers</button><button data-tab="settings" type="button">Restaurant</button>
   <button data-tab="consents" type="button">WhatsApp consent</button>
  </nav>
  <p id="msg" role="status" class="small"></p>
@@ -127,6 +127,25 @@
   </form>
  </section>
 
+ <section data-panel="offers" class="panel" hidden>
+  <h2>Festival offers</h2>
+  <p class="muted small">Each offer shows on the customer homepage and order page from now until its end date. Coupons (1 per bowl, bills of ₹450 or more) are given only on days when an active offer is running.</p>
+  <div class="scroll"><table><thead><tr><th>Offer</th><th>Dates</th><th>Customer wins</th><th>Worth</th><th>Status</th><th>Coupons</th><th></th></tr></thead><tbody id="offerRows"></tbody></table></div>
+  <h3 id="offerFormTitle">Add an offer</h3>
+  <form id="offerForm" class="grid">
+   <input type="hidden" name="id">
+   <label>Offer name<input name="title" required maxlength="120" placeholder="e.g. Christmas Offer"></label>
+   <label>Start date<input name="starts_on" type="date" required></label>
+   <label>End date<input name="ends_on" type="date" required></label>
+   <label>What the customer wins<input name="prize" maxlength="300" placeholder="e.g. Free rice bowl, gift hamper"></label>
+   <label>Worth (₹)<input name="worth" type="number" min="0" step="1" placeholder="e.g. 5000"></label>
+   <label>Show on website<select name="active"><option value="true">Yes</option><option value="false">No (hidden)</option></select></label>
+   <label>More details (optional)<textarea name="details" maxlength="1000" rows="3" placeholder="Anything else customers should know"></textarea></label>
+   <button type="submit">Save offer</button>
+   <button type="button" class="ghost" id="offerNew">Clear form</button>
+  </form>
+ </section>
+
  <section data-panel="settings" class="panel" hidden>
   <h2>Restaurant details</h2>
   <p class="muted small">Shown on bills and receipts. Enter only genuine, verified details. Leave GSTIN empty unless registered.</p>
@@ -141,12 +160,9 @@
    <label>Default link validity (minutes)<input name="bill_validity_minutes" type="number" min="5" max="10080"></label>
    <label>Receipt footer<input name="receipt_footer" maxlength="400"></label>
    <label>Opening hours (homepage)<input name="opening_hours" maxlength="200" placeholder="e.g. Mon–Sat 11:00–22:00"></label>
-   <label>Offer title (shown to customers)<input name="offer_title" maxlength="120" placeholder="e.g. Christmas &amp; Sankranti offers"></label>
    <label>Coupon series letter<input name="coupon_prefix" maxlength="3" pattern="[A-Za-z]{1,3}" placeholder="A"></label>
    <label>Coupons in this series<input name="coupon_limit" type="number" min="1" max="1000000" placeholder="10000"></label>
    <p id="seriesInfo" class="muted small"></p>
-   <label>Coupons from (offer start)<input name="coupon_from" type="date"></label>
-   <label>Coupons until (offer end)<input name="coupon_to" type="date"></label>
    <label>About us (homepage)<textarea name="about_text" maxlength="1000" rows="4"></textarea></label>
    <button type="submit">Save details</button>
   </form>

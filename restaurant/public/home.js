@@ -6,8 +6,8 @@ const el = id => document.getElementById(id);
     const cfg = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json().catch(() => ({}));
     if (cfg.mode === 'live') document.querySelectorAll('.testonly').forEach(e => e.remove());
     const r = await fetch('/api/restaurant/menu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' });
-    const s = (await r.json()).restaurant || {};
-    showOffer(s);
+    const m = await r.json(); const s = m.restaurant || {};
+    showOffer(s, m.offers || []);
     if (s.about) { el('about').textContent = s.about; el('aboutBox').hidden = false; }
     const rows = [];
     if (s.address) rows.push(['Address', s.address, 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.address)]);
