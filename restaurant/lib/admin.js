@@ -62,6 +62,15 @@ export async function admin(env, request, url, data, deps) {
     }
     case 'POST item/image': return reply(await rpc(env, 'rt_admin_item_image', { ...a, p_id: optInt(body.id, 1, 2 ** 53), p_image: cleanImage(body.image) }));
     case 'POST item/sold-out': return reply(await rpc(env, 'rt_admin_item_sold_out', { ...a, p_id: optInt(body.id, 1, 2 ** 53), p_sold_out: bool(body.sold_out) === true }));
+    case 'GET customers': return reply(await rpc(env, 'rt_admin_customers', a));
+    case 'GET customers.csv': {
+      const rows = await rpc(env, 'rt_admin_customers', a) || [];
+      const head = ['Name', 'Mobile', 'Email', 'Orders', 'Spent INR', 'Cash orders', 'Coupons', 'WhatsApp OK', 'First order (UTC)', 'Last order (UTC)', 'Recent bills'];
+      const csv = [head, ...rows.map(r => [r.name, r.phone, r.email, r.orders, rupees(r.spent_paise), r.cash_orders, r.coupons, r.whatsapp ? 'Yes' : 'No', r.first_order, r.last_order, (r.bills || []).join(' ')])]
+        .map(r => r.map(cell).join(',')).join('\r\n');
+      return new Response('\ufeff' + csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
+        'Content-Disposition': 'attachment; filename="customers.csv"', 'X-Content-Type-Options': 'nosniff' } });
+    }
     case 'GET coupons.csv': {
       const rows = await rpc(env, 'rt_admin_coupon_export', a) || [];
       const head = ['Coupon', 'Offer', 'Bill', 'Customer', 'Phone', 'Email', 'Bill amount INR', 'Paid (UTC)', 'Coupon given (UTC)'];

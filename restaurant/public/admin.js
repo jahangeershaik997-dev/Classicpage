@@ -58,11 +58,20 @@ async function savePin(ev) {
 
 function signOut() { session = null; sessionStorage.removeItem(KEY); $('app').hidden = true; $('login').hidden = false; }
 
+function resetItem() { $('itemForm').reset(); $('itemForm').id.value = ''; $('itemForm').sku.readOnly = false; $('itemFormTitle').textContent = 'Add a new item'; }
+let customers = [];
+async function loadCustomers() { customers = await api('customers') || []; drawCustomers(); }
+function drawCustomers() {
+  const q = $('custQ').value.trim().toLowerCase();
+  const list = customers.filter(c => !q || [c.name, c.phone, c.email].some(v => String(v || '').toLowerCase().includes(q)));
+  $('custCount').textContent = list.length + ' of ' + customers.length + ' customers';
+  $('custRows').innerHTML = list.map(c => `<tr><td>${esc(c.name || '—')}</td><td>${c.phone ? `<a href="tel:+91${esc(c.phone)}">${esc(c.phone)}</a>` : '—'}</td><td>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '—'}</td><td>${c.orders}${c.cash_orders ? ` <span class="muted small">(${c.cash_orders} cash)</span>` : ''}</td><td>${money(c.spent_paise)}</td><td>${c.coupons}</td><td>${c.whatsapp ? 'Yes' : '—'}</td><td>${c.last_order ? new Date(c.last_order).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : ''}</td><td class="small">${(c.bills || []).map(esc).join(', ')}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">No customers yet.</td></tr>';
+}
 function tab(name) {
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== name);
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
   note('');
-  ({ bills: loadBills, reports: runReport, consents: loadConsents, settings: loadOffers })[name]?.().catch(e => note(e.message, true));
+  ({ bills: loadBills, reports: runReport, consents: loadConsents, customers: loadCustomers, settings: loadOffers })[name]?.().catch(e => note(e.message, true));
 }
 
 const formData = form => Object.fromEntries([...new FormData(form)].filter(([, v]) => !(v instanceof File)).map(([k, v]) => [k, v === 'true' ? true : v === 'false' ? false : v]));
@@ -79,7 +88,7 @@ async function loadCatalog() {
     catalog.discounts.filter(d => d.active).map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
   $('cart').oninput = $('discount').onchange = preview; preview();
   // menu
-  $('menuRows').innerHTML = catalog.items.map(i => `<tr><td>${i.image_url ? `<img src="${esc(i.image_url)}" alt="" style="width:48px;border-radius:6px">` : '—'}</td><td>${esc(i.name)}<div class="muted small">${esc(i.sku)}</div></td><td>${esc(cats[i.category_id]?.name)}</td><td>${money(i.price_paise)}</td><td>${i.active ? 'Yes' : 'No'}</td><td><button class="ghost small" data-sold-out="${i.id}" data-to="${!i.sold_out}" type="button">${i.sold_out ? 'Sold out · make available' : 'Available · mark sold out'}</button></td><td><button class="ghost small" data-edit-item="${i.id}" type="button">Edit</button></td></tr>`).join('');
+  $('menuRows').innerHTML = catalog.items.map(i => `<tr data-row="${i.id}"><td>${i.image_url ? `<img src="${esc(i.image_url)}" alt="" style="width:48px;border-radius:6px">` : '—'}</td><td><input data-f="name" value="${esc(i.name)}" maxlength="80" style="min-width:150px"><div class="muted small">${esc(i.sku)}</div></td><td>${esc(cats[i.category_id]?.name)}</td><td><input data-f="price" type="number" step="0.01" min="0.01" value="${(i.price_paise / 100).toFixed(2)}" style="width:90px"></td><td><input data-f="active" type="checkbox"${i.active ? ' checked' : ''}></td><td><button class="ghost small" data-sold-out="${i.id}" data-to="${!i.sold_out}" type="button">${i.sold_out ? 'Sold out · make available' : 'Available · mark sold out'}</button></td><td><button class="small" data-quick-item="${i.id}" type="button">Save</button> <button class="ghost small" data-edit-item="${i.id}" type="button">More…</button></td></tr>`).join('');
   $('itemForm').category_id.innerHTML = catalog.categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   $('catList').innerHTML = catalog.categories.map(c => `<button class="ghost small" data-edit-cat="${c.id}" type="button">${esc(c.name)} · ${c.kind}${c.active ? '' : ' (off)'}</button>`).join(' ');
   $('taxList').innerHTML = catalog.taxes.map(t => `<button class="ghost small" data-edit-tax="${t.id}" type="button">${esc(t.code)} ${(t.rate_bp / 100).toFixed(2)}%${t.active ? '' : ' (off)'}</button>`).join(' ') || '<p class="muted">No tax configured.</p>';
@@ -299,7 +308,13 @@ function wire() {
         $('detail').close(); tab('new'); showIssued(r); note('New link created. The previous link no longer works.'); }
       else if (d.resolve) { await api('bill/resolve', { id: d.resolve, note: prompt('Resolution note (e.g. refunded in Razorpay)') || '' }); $('detail').close(); loadBills(); }
       else if ('receipt' in d) receiptDownload(JSON.parse($('detailBody').dataset.bill));
-      else if (d.editItem) { const i = catalog.items.find(x => String(x.id) === d.editItem); fill($('itemForm'), { ...i, price: (i.price_paise / 100).toFixed(2), active: String(i.active) }); $('itemForm').sku.readOnly = true; }
+      else if (d.editItem) { const i = catalog.items.find(x => String(x.id) === d.editItem); fill($('itemForm'), { ...i, price: (i.price_paise / 100).toFixed(2), active: String(i.active) }); $('itemForm').sku.readOnly = true;
+        $('itemFormTitle').textContent = 'Editing: ' + i.name; $('itemForm').scrollIntoView({ behavior: 'smooth' }); }
+      else if (d.quickItem) { const i = catalog.items.find(x => String(x.id) === d.quickItem), row = t.closest('tr'), v = f => row.querySelector(`[data-f="${f}"]`);
+        const price = Number(v('price').value); if (!v('name').value.trim() || !(price > 0)) return note('Enter a name and a price above 0.', true);
+        await api('item', { id: i.id, category_id: i.category_id, sku: i.sku, name: v('name').value.trim(), description: i.description || '',
+          price_paise: Math.round(price * 100), active: v('active').checked });
+        note('Saved: ' + v('name').value.trim()); await loadCatalog(); }
       else if (d.editCat) { const c = catalog.categories.find(x => String(x.id) === d.editCat); fill($('catForm'), { ...c, active: String(c.active) }); }
       else if (d.editTax) { const x = catalog.taxes.find(y => String(y.id) === d.editTax); fill($('taxForm'), { ...x, active: String(x.active) }); $('taxForm').code.readOnly = true; }
       else if (d.editDisc) { const x = catalog.discounts.find(y => String(y.id) === d.editDisc); fill($('discForm'), { ...x, active: String(x.active), auto_apply: String(x.auto_apply) }); }
@@ -319,7 +334,13 @@ function wire() {
       const r = await api('item', { id: num(f.id), category_id: num(f.category_id), sku: f.sku, name: f.name, description: f.description,
         price_paise: Math.round(Number(f.price) * 100), active: f.active });
       if (pic || f.remove_photo) await api('item/image', { id: r.id, image: pic || '' });
-      note('Item saved.'); ev.target.reset(); ev.target.sku.readOnly = false; await loadCatalog(); } catch (e) { note(e.message, true); } };
+      note('Item saved.'); resetItem(); await loadCatalog(); } catch (e) { note(e.message, true); } };
+  $('itemNew').onclick = resetItem;
+  $('custQ').oninput = drawCustomers;
+  $('custCsv').onclick = async () => {
+    try { const r = await api('customers.csv', undefined, 'GET', true);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'customers.csv';
+      document.body.append(a); a.click(); a.remove(); } catch (e) { note(e.message, true); } };
   $('catForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target); save('category', { id: num(f.id), name: f.name, kind: f.kind, active: f.active }).then(() => ev.target.reset()); };
   $('taxForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
     save('tax', { id: num(f.id), code: f.code, name: f.name, rate_bp: num(f.rate_bp), active: f.active }).then(() => { ev.target.reset(); ev.target.code.readOnly = false; }); };

@@ -478,3 +478,20 @@ t('whatsapp receipts: only with consent, to the bill customer mobile, via AiSens
   const needPhone = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], whatsapp_consent: true });
   assert.equal(needPhone.code, 400);
 });
+
+t('customer list groups paid bills by mobile, newest first, owner only', async () => {
+  const h = await setup();
+  for (const name of ['Ravi', 'Ravi K']) {
+    const r = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], customer_name: name, customer_phone: '9876543210' });
+    assert.equal(r.code, 201);
+  }
+  await h.adminCall('bill/cash', { lines: [{ item_id: 2, qty: 1 }], customer_name: 'Sita', customer_phone: '9123456789' });
+  const r = await h.adminCall('customers'); assert.equal(r.code, 200);
+  const list = Object.keys(r).filter(k => /^\d+$/.test(k)).map(k => r[k]);
+  assert.equal(list.length, 2);
+  const ravi = list.find(c => c.phone === '9876543210');
+  assert.equal(ravi.orders, 2); assert.equal(ravi.cash_orders, 2); assert.equal(ravi.name, 'Ravi K'); assert.equal(ravi.bills.length, 2);
+  const csv = (await h.adminCall('customers.csv')).text; assert.match(csv, /Ravi K/);
+  assert.equal((await h.adminCall('coupons.csv')).code, 200);
+  assert.equal((await h.adminCall('customers', undefined, 'GET', 'stranger-token')).code >= 400, true);
+});

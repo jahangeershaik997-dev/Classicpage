@@ -35,7 +35,7 @@
   <button data-tab="new" type="button">New bill</button><button data-tab="bills" type="button">Bills</button>
   <button data-tab="reports" type="button">Reports</button><button data-tab="menu" type="button">Menu</button>
   <button data-tab="pricing" type="button">Taxes &amp; discounts</button><button data-tab="settings" type="button">Restaurant</button>
-  <button data-tab="consents" type="button">WhatsApp consent</button>
+  <button data-tab="customers" type="button">Customers</button><button data-tab="consents" type="button">WhatsApp consent</button>
  </nav>
  <p id="msg" role="status" class="small"></p>
 
@@ -89,8 +89,9 @@
 
  <section data-panel="menu" class="panel" hidden>
   <h2>Menu</h2>
-  <div class="scroll"><table><thead><tr><th>Photo</th><th>Item</th><th>Category</th><th>Price</th><th>Active</th><th>Today</th><th></th></tr></thead><tbody id="menuRows"></tbody></table></div>
-  <h2>Add or edit item</h2>
+  <div class="scroll"><table><thead><tr><th>Photo</th><th>Item name</th><th>Category</th><th>Price (₹)</th><th>On menu</th><th>Today</th><th></th></tr></thead><tbody id="menuRows"></tbody></table></div>
+  <p class="muted small">Change a name or price right in the table and press <b>Save</b>. Use <b>More…</b> for category, description and photo.</p>
+  <h2 id="itemFormTitle">Add a new item</h2>
   <form id="itemForm" class="grid"><input type="hidden" name="id">
    <label>Category<select name="category_id" required></select></label>
    <label>Code (sku)<input name="sku" required pattern="[a-z0-9][a-z0-9-]{1,39}"></label>
@@ -100,7 +101,7 @@
    <label>Active<select name="active"><option value="true">Yes</option><option value="false">No</option></select></label>
    <label>Photo (optional)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
    <label class="small"><span><input name="remove_photo" type="checkbox" value="1"> Remove current photo</span></label>
-   <button type="submit">Save item</button>
+   <button type="submit">Save item</button> <button id="itemNew" class="ghost" type="button">Clear / add new</button>
   </form>
   <h2>Categories</h2>
   <div id="catList" class="small muted"></div>
@@ -226,6 +227,14 @@
    <button type="button" class="ghost" id="offerNew">Clear form</button>
   </form>
  </div>
+ </section>
+
+ <section data-panel="customers" class="panel" hidden>
+  <h2>Customers</h2>
+  <p class="muted small">Everyone who paid a bill with a mobile number or email, newest first.</p>
+  <div class="grid"><label>Search name, mobile or email<input id="custQ" type="search" maxlength="80"></label></div>
+  <p style="margin:10px 0"><button id="custCsv" class="ghost small" type="button">Download customers (CSV)</button> <span id="custCount" class="muted small"></span></p>
+  <div class="scroll"><table><thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>Orders</th><th>Spent</th><th>Coupons</th><th>WhatsApp</th><th>Last order</th><th>Recent bills</th></tr></thead><tbody id="custRows"></tbody></table></div>
  </section>
 
  <section data-panel="consents" class="panel" hidden>
