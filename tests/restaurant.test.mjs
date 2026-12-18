@@ -10,9 +10,9 @@ const sign=(secret,value)=>createHmac('sha256',secret).update(value).digest('hex
 function setup(){
  const env={RAZORPAY_MODE:'test',RAZORPAY_KEY_ID:'rzp_test_fixture',RAZORPAY_KEY_SECRET:crypto.randomUUID(),
  RAZORPAY_WEBHOOK_SECRET:crypto.randomUUID(),RESTAURANT_TEST_DB_URL:'https://sandbox.supabase.co',RESTAURANT_TEST_DB_SECRET:crypto.randomUUID()};
- const b={id:crypto.randomUUID(),bill_no:1,items:[{name:'Veg Rice Bowl',unit:45000,qty:3}],subtotal:135000,discount:13500,tax:5786,tax_included:true,
- amount_paise:121500,currency:'INR',state:'open',token_hash:createHash('sha256').update(token).digest('hex')};
- const payment={id:'pay_123',order_id:'order_123',amount:121500,currency:'INR',status:'captured',captured:true};
+ const b={id:crypto.randomUUID(),bill_no:1,items:[{name:'Veg Rice Bowl',unit:45000,qty:4}],subtotal:180000,discount:18000,tax:7714,tax_included:true,
+ amount_paise:162000,currency:'INR',state:'open',token_hash:createHash('sha256').update(token).digest('hex')};
+ const payment={id:'pay_123',order_id:'order_123',amount:162000,currency:'INR',status:'captured',captured:true};
  const jobs=[],orders=[],emails=[],wa=[];
  global.fetch=async(url,init)=>{
    const body=init.body&&JSON.parse(init.body);
@@ -48,9 +48,9 @@ test('test-only credentials, private bill and server pricing',async()=>{
  const {call,create,orders,env}=setup();
  assert.equal((await call('restaurant/bill',{token:crypto.randomUUID()})).code,404);
  const view=await call('restaurant/bill');
- assert.equal(view.receiptLabel,'TEST — NO REAL PAYMENT');assert(!view.token_hash);assert.equal(view.taxIncluded,true);assert.match(receipt({...view,bill_no:1,tax_included:true}),/Total INR 1215.00/);
+ assert.equal(view.receiptLabel,'TEST — NO REAL PAYMENT');assert(!view.token_hash);assert.equal(view.taxIncluded,true);assert.match(receipt({...view,bill_no:1,tax_included:true}),/Total INR 1620.00/);
  await Promise.all([create(),create()]);await create();
- assert.equal(orders.length,1);assert.equal(orders[0].amount,121500);assert.equal(orders[0].currency,'INR');
+ assert.equal(orders.length,1);assert.equal(orders[0].amount,162000);assert.equal(orders[0].currency,'INR');
  env.RAZORPAY_KEY_ID='rzp_live_invalid';assert.equal((await create()).code,503);
 });
 test('reject bad signatures, substituted orders, modified webhook bytes',async()=>{
