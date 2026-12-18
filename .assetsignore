@@ -2,3 +2,9 @@ worker.js
 wrangler.toml
 .assetsignore
 supabase/
+restaurant/
+tests/
+wrangler.restaurant.toml
+.dev.vars*
+.env*
+.gitignore

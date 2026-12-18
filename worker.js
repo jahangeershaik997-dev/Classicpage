@@ -5,7 +5,7 @@ function validMailbox(value) {
     /^[a-z0-9_+.%'-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i.test(value) && !value.includes("..");
 }
 
-async function sendTitan(env, to = "sheshu@classicpage.in", subject = "CRM email test", body = "Your staff portal submitted this test through Titan.") {
+export async function sendTitan(env, to = "sheshu@classicpage.in", subject = "CRM email test", body = "Your staff portal submitted this test through Titan.") {
   if (!validMailbox(to) || /[\r\n]/.test(subject)) return "invalid-address";
   const address = "sheshu@classicpage.in";
   if (env.SMTP_USERNAME !== address || !env.SMTP_PASSWORD) return "check-smtp-settings";
@@ -954,4 +954,3 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
-
