@@ -1,85 +1,165 @@
-const el=id=>document.getElementById(id);
-const pay=el('pay'), refresh=el('refresh'), message=text=>el('status').textContent=text;
-const token=location.hash.slice(1);
-const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(n/100);
-let sdk, paid=false, busy=false;
-async function api(path,fields={}) {
-  const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({token,...fields}),cache:'no-store',signal:AbortSignal.timeout(20000)});
-  if(!response.ok) throw Error('Request failed');
-  return response.json();
+// Customer checkout for a private restaurant bill link (/restaurant#<token>). TEST MODE ONLY.
+const el = id => document.getElementById(id);
+const pay = el('pay'), refresh = el('refresh');
+const LABEL = 'TEST — NO REAL PAYMENT';
+const token = location.hash.slice(1).toLowerCase();
+const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((n || 0) / 100);
+const when = d => d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let sdk, bill = null, busy = false;
+
+function message(text, tone = '') { const s = el('status'); s.textContent = text; s.className = tone; }
+
+async function api(path, fields = {}) {
+  let response;
+  try {
+    response = await fetch('/api/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, ...fields }), cache: 'no-store', signal: AbortSignal.timeout(25000) });
+  } catch { throw Object.assign(Error(), { message: 'The connection timed out. Check your internet connection and the payment status before paying again.' }); }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok && response.status !== 202) throw Object.assign(Error(), { code: data.error, message: data.message || 'Something went wrong. Please try again.' });
+  return data;
 }
-function show(b) {
-  el('number').textContent='Bill '+b.number;
-  const body=document.querySelector('tbody');
-  body.replaceChildren();
-  for(const item of b.items){
-    const row=body.insertRow();
-    for(const v of [item.name,item.qty,money(item.unit),money(item.unit*item.qty)])row.insertCell().textContent=v;
+
+function statusText(b) {
+  switch (b.status) {
+    case 'paid': return ['Payment received · ' + b.payment, 'good'];
+    case 'partially_refunded': return ['Paid · ' + money(b.refunded_paise) + ' refunded', 'good'];
+    case 'refunded': return ['This bill was refunded in full.', 'good'];
+    case 'failed': return ['Your last payment attempt did not go through' + (b.last_failure?.description ? ': ' + b.last_failure.description : '') + '. You can try again.', 'bad'];
+    case 'pending': return ['Payment started. If you already paid, tap "Check payment status" before paying again.', ''];
+    case 'creating': return ['Your payment session is being prepared. Please wait a moment.', ''];
+    case 'expired': return ['This bill link has expired. Please ask the staff for a new link.', 'bad'];
+    case 'revoked': return ['This bill was cancelled by the restaurant. Please ask the staff for help.', 'bad'];
+    default: return ['Please review your bill before paying.', ''];
   }
-  document.querySelectorAll('dd').forEach((cell,i)=>cell.textContent=money([b.subtotal,-b.discount,b.tax,b.amount_paise][i]));
-  el('taxLabel').textContent=b.taxIncluded?'Tax included':'Tax';
-  el('details').hidden=false;
-  paid=b.state==='paid';
-  pay.hidden=paid||b.state==='creating';
-  refresh.hidden=paid;
-  el('print').hidden=!paid;
-  pay.textContent='Pay '+money(b.amount_paise)+' · Test';
-  message(paid?'Test payment confirmed · '+b.payment:b.state==='creating'?'Order creation pending. Contact staff if this persists.':
-    b.state==='pending'?'Payment pending. If you already tried paying, check status before retrying.':'Review your bill before opening Razorpay.');
 }
-async function load(){
-  if(busy||paid)return;
-  busy=true;pay.disabled=refresh.disabled=true;
-  try{show(await api('restaurant/bill'))}
-  catch{message('Cannot read this bill. Check your private bill link or retry.');refresh.hidden=false;pay.hidden=true}
-  finally{busy=false;pay.disabled=refresh.disabled=false}
+
+function show(b) {
+  bill = b;
+  const r = b.restaurant || {};
+  if (r.name) { el('brand').textContent = r.name.toUpperCase(); document.title = r.name + ' · Bill ' + b.number + ' · TEST'; }
+  el('brandSub').textContent = [r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · ');
+  el('number').textContent = 'Bill ' + b.number;
+  el('issued').textContent = when(b.created_at);
+  const body = document.querySelector('tbody');
+  body.replaceChildren();
+  for (const item of b.items || []) {
+    const row = body.insertRow();
+    for (const v of [item.name, item.qty, money(item.unit), money(item.amount)]) row.insertCell().textContent = v;
+  }
+  const rows = [['Subtotal', money(b.subtotal)]];
+  if (b.discount) rows.push(['Discount' + (b.discount_name ? ' · ' + b.discount_name : ''), '−' + money(b.discount)]);
+  for (const t of b.tax_lines || []) rows.push([`${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''}`, money(t.amount), b.tax_inclusive ? 'sub' : '']);
+  rows.push(['Total payable', money(b.amount_paise), 'total']);
+  if (b.refunded_paise) rows.push(['Refunded', money(b.refunded_paise)]);
+  const dl = el('totals'); dl.replaceChildren();
+  for (const [k, v, cls] of rows) {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k; dd.textContent = v; if (cls) dt.className = dd.className = cls;
+    dl.append(dt, dd);
+  }
+  el('taxNote').textContent = b.tax_inclusive ? 'Prices include applicable taxes.' : '';
+  el('details').hidden = false;
+  const paid = ['paid', 'partially_refunded', 'refunded'].includes(b.status);
+  pay.hidden = !b.payable || paid;
+  pay.textContent = 'Pay ' + money(b.amount_paise) + ' · Test mode';
+  refresh.hidden = paid || ['expired', 'revoked'].includes(b.status);
+  el('print').hidden = el('download').hidden = !paid;
+  const [text, tone] = statusText(b);
+  message(text, tone);
+  const sup = el('support'); sup.replaceChildren();
+  if (r.support_email || r.phone) {
+    sup.append('Need help? ');
+    if (r.support_email) { const a = document.createElement('a'); a.href = 'mailto:' + r.support_email + '?subject=' + encodeURIComponent('Bill ' + b.number); a.textContent = r.support_email; sup.append(a); }
+    if (r.support_email && r.phone) sup.append(' · ');
+    if (r.phone) { const a = document.createElement('a'); a.href = 'tel:' + r.phone.replace(/[^+\d]/g, ''); a.textContent = r.phone; sup.append(a); }
+  } else sup.textContent = 'Need help? Please ask the restaurant staff.';
 }
-function loadSDK(){
-  return sdk??=new Promise((resolve,reject)=>{
-    const script=document.createElement('script');
-    script.src='https://checkout.razorpay.com/v1/checkout.js';
-    script.onload=resolve;script.onerror=()=>{sdk=null;reject(Error('SDK unavailable'))};
+
+function lock(on) { busy = on; pay.disabled = refresh.disabled = on; }
+
+async function load() {
+  if (busy) return;
+  lock(true);
+  try { show(await api('restaurant/bill')); }
+  catch (e) { message(e.message || 'We could not load this bill.', 'bad'); refresh.hidden = false; pay.hidden = true; }
+  finally { lock(false); }
+}
+
+function loadSDK() {
+  return sdk ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = resolve;
+    script.onerror = () => { sdk = null; reject(Object.assign(Error(), { message: 'The payment window could not load. Check your connection and try again.' })); };
     document.head.append(script);
   });
 }
-refresh.onclick=load;
-el('print').onclick=()=>window.print();
-pay.onclick=async()=>{
-  if(busy||paid)return;
-  busy=true;pay.disabled=refresh.disabled=true;
-  let settled=false,failed=false;
-  function unlock(){busy=false;pay.disabled=refresh.disabled=false}
+
+function receiptHtml(b) {
+  const r = b.restaurant || {};
+  const line = (k, v) => `<tr><td>${esc(k)}</td><td style="text-align:right">${esc(v)}</td></tr>`;
+  return `<!doctype html><meta charset="utf-8"><title>Receipt ${esc(b.number)}</title>
+<body style="font-family:Arial,sans-serif;max-width:520px;margin:24px auto;color:#111">
+<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p>
+<h2 style="margin:0">${esc(r.name || 'Restaurant (test sandbox)')}</h2><p>${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}</p>
+<p>Bill ${esc(b.number)}<br>Issued ${esc(when(b.created_at))}<br>Paid ${esc(when(b.paid_at))}<br>Test payment ${esc(b.payment)}</p>
+<table style="width:100%;border-collapse:collapse">${(b.items || []).map(i => line(i.qty + ' × ' + i.name + ' @ ' + money(i.unit), money(i.amount))).join('')}
+${line('Subtotal', money(b.subtotal))}${b.discount ? line('Discount' + (b.discount_name ? ' · ' + b.discount_name : ''), '-' + money(b.discount)) : ''}
+${(b.tax_lines || []).map(t => line(`${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''}`, money(t.amount))).join('')}
+<tr><td><b>Total paid</b></td><td style="text-align:right"><b>${esc(money(b.amount_paise))}</b></td></tr>
+${b.refunded_paise ? line('Refunded', money(b.refunded_paise)) : ''}</table>
+<p>${esc([r.support_email, r.phone].filter(Boolean).join(' · '))}</p><p>${esc(r.footer || '')}</p>
+<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p></body>`;
+}
+
+refresh.onclick = load;
+el('print').onclick = () => window.print();
+el('download').onclick = () => {
+  if (!bill) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([receiptHtml(bill)], { type: 'text/html' }));
+  a.download = 'TEST-receipt-' + bill.number + '.html';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+};
+
+pay.onclick = async () => {
+  if (busy || !bill?.payable) return;
+  lock(true);
+  let settled = false;
+  const unlock = () => lock(false);
   try {
     await loadSDK();
-    const b=await api('razorpay/create-order');
-    if(b.state==='paid'){show(b);unlock();return}
-    message('Waiting for Razorpay test checkout…');
-    const widget=new window.Razorpay({
-      key:b.key,order_id:b.order,amount:b.amount_paise,currency:'INR',name:'Classic Page',
-      description:'TEST — NO REAL PAYMENT · '+b.number,theme:{color:'#b78b40'},retry:{enabled:false},
-      modal:{ondismiss(){
-        if(settled)return;
-        if(!failed)message('Checkout cancelled. Check status before retrying.');
-        unlock();
-      }},
-      handler:async result=>{
-        if(settled)return;
-        settled=true;
-        message('Checking payment with Razorpay…');
-        try{
-          const verified=await api('razorpay/verify-payment',{
-            razorpay_order_id:result.razorpay_order_id,razorpay_payment_id:result.razorpay_payment_id,
-            razorpay_signature:result.razorpay_signature});
-          if(verified.state==='paid'){unlock();await load();return}
-          message(verified.state==='failed'?'Payment failed.':'Capture pending. Check status before retrying.');
-        }catch{message('Verification pending. Check status before retrying.')}
-        unlock();
+    const b = await api('razorpay/create-order');
+    if (!b.order) { show(b); unlock(); return; }
+    message('Opening the Razorpay test checkout…');
+    const widget = new window.Razorpay({
+      key: b.key, order_id: b.order, amount: b.amount_paise, currency: 'INR',
+      name: (b.restaurant && b.restaurant.name) || 'Restaurant (test)', description: LABEL + ' · Bill ' + b.number,
+      theme: { color: '#b78b40' }, retry: { enabled: false },
+      modal: { ondismiss() { if (settled) return; message('Payment window closed. No payment was taken unless you completed it. Tap "Check payment status" before trying again.'); unlock(); } },
+      handler: async result => {
+        if (settled) return;
+        settled = true;
+        message('Confirming your payment with Razorpay…');
+        try {
+          const v = await api('razorpay/verify-payment', { razorpay_order_id: result.razorpay_order_id,
+            razorpay_payment_id: result.razorpay_payment_id, razorpay_signature: result.razorpay_signature });
+          unlock();
+          if (v.state === 'paid') { await load(); return; }
+          message(v.state === 'failed' ? 'The payment did not go through. You can try again.' : 'Payment is still being confirmed. Tap "Check payment status" in a minute.', v.state === 'failed' ? 'bad' : '');
+        } catch (e) { unlock(); message(e.message || 'We could not confirm the payment yet. Tap "Check payment status" before paying again.', 'bad'); }
       }
     });
-    widget.on('payment.failed',()=>{if(!settled){failed=true;message('Test payment failed. Check status before retrying.');unlock()}});
+    widget.on('payment.failed', response => {
+      if (settled) return;
+      message('Payment attempt failed' + (response?.error?.description ? ': ' + response.error.description : '') + '. You can try again.', 'bad');
+    });
     widget.open();
-  }catch{unlock();message('Could not open checkout. Check bill status before retrying.')}
+  } catch (e) { unlock(); message(e.message || 'Could not open checkout. Check the payment status before trying again.', 'bad'); }
 };
-if(!/^[a-f0-9-]{36}$/.test(token))message('Open the private test bill link from your restaurant.');
+
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(token)) message('Please open the private bill link you received from the restaurant.', 'bad');
 else load();

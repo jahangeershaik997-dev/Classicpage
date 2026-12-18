@@ -1,0 +1,88 @@
+import { check, fail } from './http.js';
+
+export const LOCK_SECONDS = 45;          // order-creation lock lifetime (> provider timeout + DB time)
+export const PROVIDER_TIMEOUT_MS = 10000;
+export const DB_TIMEOUT_MS = 8000;
+export const SEND_TIMEOUT_MS = 15000;
+
+// The sandbox refuses to run unless every payment setting is test-only and complete.
+export function requirePaymentConfig(env) {
+  const ok = env.RAZORPAY_MODE === 'test' &&
+    /^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || '') &&
+    typeof env.RAZORPAY_KEY_SECRET === 'string' && env.RAZORPAY_KEY_SECRET.length >= 8 &&
+    typeof env.RAZORPAY_WEBHOOK_SECRET === 'string' && env.RAZORPAY_WEBHOOK_SECRET.length >= 8 &&
+    env.RAZORPAY_KEY_SECRET !== env.RAZORPAY_WEBHOOK_SECRET &&
+    !/live/i.test(env.RAZORPAY_KEY_ID) &&
+    requireDbConfig(env, false);
+  if (!ok) fail('not_configured', 503);
+}
+
+export function requireDbConfig(env, raise = true) {
+  const ok = /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(env.RESTAURANT_TEST_DB_URL || '') &&
+    typeof env.RESTAURANT_TEST_DB_SECRET === 'string' && env.RESTAURANT_TEST_DB_SECRET.length >= 16 &&
+    // Hard stop: never point the sandbox at the production Classic Page project.
+    !(env.PRODUCTION_SUPABASE_URL && env.RESTAURANT_TEST_DB_URL === env.PRODUCTION_SUPABASE_URL);
+  if (!ok && raise) fail('not_configured', 503);
+  return ok;
+}
+
+export function allowedHosts(env) {
+  return String(env.ALLOWED_HOSTS || 'restaurant-test.classicpage.in').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+}
+
+// Requests are served only on the sandbox host(s). Browser API calls must come from the same origin.
+export function checkHost(url, env) {
+  check(allowedHosts(env).includes(url.hostname.toLowerCase()), 'forbidden', 403);
+}
+export function checkOrigin(request, url) {
+  check(request.headers.get('origin') === url.origin, 'forbidden', 403);
+}
+export function checkJson(request) {
+  check((request.headers.get('content-type') || '').toLowerCase().startsWith('application/json'), 'bad_request', 415);
+}
+
+// Cloudflare Workers Rate Limiting bindings. Missing binding = refuse (fail closed).
+export async function rateLimit(binding, key) {
+  if (!binding || typeof binding.limit !== 'function') fail('not_configured', 503);
+  let outcome;
+  try { outcome = await binding.limit({ key }); } catch { fail('service_unavailable', 503); }
+  if (!outcome?.success) fail('rate_limited', 429);
+}
+
+const EMAIL = /^[a-z0-9_+.%'-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i;
+const PHONE = /^[1-9]\d{7,14}$/;
+export const validEmail = v => typeof v === 'string' && v.length <= 160 && EMAIL.test(v) && !v.includes('..');
+
+// Notification candidates come ONLY from explicitly allowlisted Worker configuration.
+// WhatsApp also requires a matching *_CONSENT variable here AND an active consent record in the database.
+export function notificationCandidates(env) {
+  const out = [];
+  if (env.TEST_NOTIFICATIONS === 'enabled') {
+    for (const role of ['customer', 'owner']) {
+      const R = role.toUpperCase();
+      const email = String(env[`TEST_${R}_EMAIL`] || '').trim().toLowerCase();
+      if (validEmail(email)) out.push({ channel: 'email', role, recipient: email });
+      const phone = String(env[`TEST_${R}_WHATSAPP`] || '').trim();
+      if (PHONE.test(phone) && env[`TEST_${R}_WHATSAPP_CONSENT`] === phone && whatsappConfigured(env)) {
+        out.push({ channel: 'whatsapp', role, recipient: phone });
+      }
+    }
+  }
+  if (sheetsConfigured(env)) out.push({ channel: 'sheets', role: 'report', recipient: 'restaurant-test-sheet' });
+  return out;
+}
+
+// Re-checked at send time, so disabling a channel or removing a recipient stops pending sends.
+export function stillAllowed(env, n) {
+  return notificationCandidates(env).some(c => c.channel === n.channel && c.role === n.role && c.recipient === n.recipient);
+}
+
+export function whatsappConfigured(env) {
+  return !!(env.WA_TOKEN && /^\d+$/.test(env.WA_PHONE_ID || '') && /^v\d+\.\d+$/.test(env.WA_VERSION || '') &&
+    /^[a-z0-9_]{1,512}$/.test(env.WA_APPROVED_TEMPLATE || '') && /^[a-z]{2,3}(_[A-Z]{2})?$/.test(env.WA_LANGUAGE || ''));
+}
+export function sheetsConfigured(env) {
+  return /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(env.RESTAURANT_SHEETS_WEBHOOK_URL || '') &&
+    typeof env.RESTAURANT_SHEETS_WEBHOOK_SECRET === 'string' && env.RESTAURANT_SHEETS_WEBHOOK_SECRET.length >= 16 &&
+    env.RESTAURANT_SHEETS_WEBHOOK_URL !== env.SHEETS_WEBHOOK_URL; // never the production reporting webhook
+}

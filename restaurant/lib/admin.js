@@ -1,0 +1,126 @@
+import { check, fail, reply, timedFetch, UUID } from './http.js';
+import { DB_TIMEOUT_MS, rateLimit } from './config.js';
+import { rpc } from './db.js';
+
+// Owner CRM API. Authentication: Supabase Auth of the restaurant TEST project (Bearer access token).
+// Authorisation: restaurant.staff, checked here AND again inside every SQL function.
+async function actor(env, request) {
+  const m = (request.headers.get('authorization') || '').match(/^Bearer\s+([A-Za-z0-9._-]{20,4096})$/);
+  if (!m || !env.RESTAURANT_TEST_DB_PUBLISHABLE_KEY) fail('unauthorized', 401);
+  const r = await timedFetch(env.RESTAURANT_TEST_DB_URL + '/auth/v1/user', {
+    headers: { apikey: env.RESTAURANT_TEST_DB_PUBLISHABLE_KEY, Authorization: 'Bearer ' + m[1] }
+  }, DB_TIMEOUT_MS, 'service_unavailable');
+  if (r.status === 401 || r.status === 403) fail('unauthorized', 401);
+  check(r.ok, 'service_unavailable', 503);
+  const user = await r.json();
+  check(user && UUID.test(user.id || ''), 'unauthorized', 401);
+  const staff = await rpc(env, 'rt_staff_session', { p_actor: user.id });
+  if (!staff || staff.role !== 'owner') fail('forbidden', 403);
+  return { id: user.id, ...staff };
+}
+
+const int = (v, min, max) => { const n = Number(v); check(Number.isInteger(n) && n >= min && n <= max, 'validation_failed'); return n; };
+const optInt = (v, min, max) => v === undefined || v === null || v === '' ? null : int(v, min, max);
+const str = (v, max, re) => { const s = typeof v === 'string' ? v.trim() : ''; check(s.length <= max && (!re || !s || re.test(s)), 'validation_failed'); return s; };
+const bool = v => v === undefined ? undefined : v === true;
+const date = v => { if (!v) return null; check(/^\d{4}-\d{2}-\d{2}$/.test(v), 'validation_failed'); return v; };
+const STATUSES = ['open', 'creating', 'pending', 'paid', 'failed', 'expired', 'revoked', 'refunded', 'partially_refunded'];
+
+function filters(q) {
+  const status = q.get('status') || null;
+  check(!status || STATUSES.includes(status), 'validation_failed');
+  return { q: str(q.get('q') || '', 20, /^[A-Za-z-]*\d+$/) || null, status, from: date(q.get('from')), to: date(q.get('to')) };
+}
+
+// CSV with spreadsheet formula injection neutralised.
+const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+const rupees = p => (Number(p || 0) / 100).toFixed(2);
+
+export async function admin(env, request, url, data, deps) {
+  const route = url.pathname.slice('/api/restaurant/admin/'.length);
+  const who = await actor(env, request);
+  await rateLimit(env.RL_ADMIN, 'admin:' + who.id);
+  const a = { p_actor: who.id };
+  const get = request.method === 'GET';
+  const body = data || {};
+  switch (`${request.method} ${route}`) {
+    case 'GET session': return reply({ display_name: who.display_name, email: who.email, role: who.role });
+    case 'GET catalog': return reply(await rpc(env, 'rt_admin_catalog', a));
+    case 'POST settings': return reply(await rpc(env, 'rt_admin_save_settings', { ...a, p: {
+      restaurant_name: str(body.restaurant_name, 120), legal_name: str(body.legal_name, 160), address: str(body.address, 400),
+      phone: str(body.phone, 20, /^\+?[0-9 ()-]{6,20}$/), support_email: str(body.support_email, 160),
+      gstin: str(body.gstin, 15, /^[0-9]{2}[A-Za-z0-9]{13}$/), prices_include_tax: bool(body.prices_include_tax), bill_validity_minutes: optInt(body.bill_validity_minutes, 5, 10080),
+      receipt_footer: str(body.receipt_footer, 400) } }));
+    case 'POST category': return reply(await rpc(env, 'rt_admin_save_category', { ...a, p: {
+      id: optInt(body.id, 1, 2 ** 31), name: str(body.name, 60), kind: ['food', 'beverage'].includes(body.kind) ? body.kind : fail('validation_failed'),
+      sort: optInt(body.sort, -1000, 1000), active: bool(body.active) } }));
+    case 'POST item': return reply(await rpc(env, 'rt_admin_save_item', { ...a, p: {
+      id: optInt(body.id, 1, 2 ** 31), category_id: int(body.category_id, 1, 2 ** 31), sku: str(body.sku, 40, /^[a-z0-9][a-z0-9-]{1,39}$/i),
+      name: str(body.name, 80), description: str(body.description, 200), price_paise: int(body.price_paise, 1, 10000000), active: bool(body.active) } }));
+    case 'POST tax': return reply(await rpc(env, 'rt_admin_save_tax', { ...a, p: {
+      id: optInt(body.id, 1, 2 ** 31), code: str(body.code, 20, /^[A-Za-z][A-Za-z0-9_]{1,19}$/), name: str(body.name, 60),
+      rate_bp: int(body.rate_bp, 0, 10000), active: bool(body.active), sort: optInt(body.sort, -1000, 1000) } }));
+    case 'POST discount': return reply(await rpc(env, 'rt_admin_save_discount', { ...a, p: {
+      id: optInt(body.id, 1, 2 ** 31), name: str(body.name, 60), kind: ['percent', 'fixed'].includes(body.kind) ? body.kind : fail('validation_failed'),
+      value: int(body.value, 1, 10000000), min_subtotal_paise: optInt(body.min_subtotal_paise, 0, 100000000),
+      max_discount_paise: optInt(body.max_discount_paise, 1, 100000000), min_quantity: optInt(body.min_quantity, 1, 999),
+      auto_apply: bool(body.auto_apply), active: bool(body.active) } }));
+    case 'POST bills': {
+      check(Array.isArray(body.lines) && body.lines.length >= 1 && body.lines.length <= 50, 'invalid_lines');
+      const issued = await rpc(env, 'rt_admin_issue_bill', { ...a, p: {
+        lines: body.lines.map(l => ({ item_id: int(l?.item_id, 1, 2 ** 31), qty: int(l?.qty, 1, 99) })),
+        discount_id: optInt(body.discount_id, 1, 2 ** 31), valid_minutes: optInt(body.valid_minutes, 5, 10080),
+        table_label: str(body.table_label, 40), note: str(body.note, 200) } });
+      return reply({ ...issued, link: url.origin + '/restaurant#' + issued.token }, 201);
+    }
+    case 'GET bills': {
+      const f = filters(url.searchParams);
+      return reply(await rpc(env, 'rt_admin_bills', { ...a, p: { ...f,
+        limit: optInt(url.searchParams.get('limit'), 1, 500) ?? 50, offset: optInt(url.searchParams.get('offset'), 0, 1e6) ?? 0 } }));
+    }
+    case 'GET bill': {
+      const id = url.searchParams.get('id'); check(UUID.test(id || ''), 'validation_failed');
+      return reply(await rpc(env, 'rt_admin_bill', { ...a, p_bill: id }));
+    }
+    case 'POST bill/revoke': check(UUID.test(body.id || ''), 'validation_failed');
+      return reply(await rpc(env, 'rt_admin_revoke_bill', { ...a, p_bill: body.id, p_reason: str(body.reason, 200) }));
+    case 'POST bill/reissue': {
+      check(UUID.test(body.id || ''), 'validation_failed');
+      const issued = await rpc(env, 'rt_admin_reissue_link', { ...a, p_bill: body.id, p_valid_minutes: optInt(body.valid_minutes, 5, 10080) });
+      return reply({ ...issued, link: url.origin + '/restaurant#' + issued.token });
+    }
+    case 'POST bill/resolve': check(UUID.test(body.id || ''), 'validation_failed');
+      return reply(await rpc(env, 'rt_admin_resolve_attention', { ...a, p_bill: body.id, p_note: str(body.note, 200) }));
+    case 'POST notification/retry': {
+      const result = await rpc(env, 'rt_admin_retry_notification', { ...a, p_id: int(body.id, 1, 2 ** 53) });
+      deps.kick?.(deps.ctx);
+      return reply(result);
+    }
+    case 'GET report': {
+      const bucket = url.searchParams.get('bucket') || 'day'; check(['day', 'week', 'month'].includes(bucket), 'validation_failed');
+      return reply(await rpc(env, 'rt_admin_report', { ...a, p: { bucket, from: date(url.searchParams.get('from')), to: date(url.searchParams.get('to')) } }));
+    }
+    case 'GET consents': return reply(await rpc(env, 'rt_admin_consents', a));
+    case 'POST consent': {
+      check(['grant', 'revoke'].includes(body.action) && /^[1-9]\d{7,14}$/.test(body.recipient || ''), 'validation_failed');
+      if (body.action === 'grant') check(['customer', 'owner'].includes(body.role) && str(body.source, 120).length >= 3, 'validation_failed');
+      return reply(await rpc(env, 'rt_admin_consent', { ...a, p: { action: body.action, recipient: body.recipient, role: body.role || null,
+        source: str(body.source, 120), evidence: str(body.evidence, 300), granted_at: body.granted_at && !isNaN(Date.parse(body.granted_at)) ? body.granted_at : null } }));
+    }
+    case 'GET export.csv': {
+      const f = filters(url.searchParams);
+      const rows = [];
+      for (let offset = 0; offset < 10000; offset += 500) {
+        const page = await rpc(env, 'rt_admin_bills', { ...a, p: { ...f, limit: 500, offset } });
+        rows.push(...(page?.rows || []));
+        if (!page || page.rows.length < 500) break;
+      }
+      const head = ['Bill', 'Status', 'Created (UTC)', 'Paid (UTC)', 'Amount INR', 'Refunded INR', 'Payment ID', 'Table', 'Attention', 'Label'];
+      const csv = [head, ...rows.map(r => [r.number, r.status, r.created_at, r.paid_at, rupees(r.amount_paise), rupees(r.refunded_paise),
+        r.payment_id, r.table_label, r.needs_attention, 'TEST — NO REAL PAYMENT'])].map(r => r.map(cell).join(',')).join('\r\n');
+      return new Response('\ufeff' + csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
+        'Content-Disposition': 'attachment; filename="restaurant-test-bills.csv"', 'X-Content-Type-Options': 'nosniff' } });
+    }
+    default: fail(get ? 'not_found' : 'method_not_allowed', get ? 404 : 405);
+  }
+}

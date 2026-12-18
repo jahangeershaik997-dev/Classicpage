@@ -5,7 +5,7 @@ function validMailbox(value) {
     /^[a-z0-9_+.%'-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i.test(value) && !value.includes("..");
 }
 
-export async function sendTitan(env, to = "sheshu@classicpage.in", subject = "CRM email test", body = "Your staff portal submitted this test through Titan.") {
+async function sendTitan(env, to = "sheshu@classicpage.in", subject = "CRM email test", body = "Your staff portal submitted this test through Titan.") {
   if (!validMailbox(to) || /[\r\n]/.test(subject)) return "invalid-address";
   const address = "sheshu@classicpage.in";
   if (env.SMTP_USERNAME !== address || !env.SMTP_PASSWORD) return "check-smtp-settings";
@@ -438,30 +438,38 @@ export class CustomerVault {
       await s.put("limit",window);return {ok:true}
     }
     const auth=await s.get("auth")||{};
+    // Customer OTP/PIN hashes use CUSTOMER_AUTH_SECRET when set (v2), separate from the Supabase key.
+    // Hashes made with the legacy key keep working and are upgraded to v2 at the next successful PIN login.
+    const modern=typeof this.env.CUSTOMER_AUTH_SECRET==="string"&&this.env.CUSTOMER_AUTH_SECRET.length>=32?this.env.CUSTOMER_AUTH_SECRET:null;
+    const keyFor=tag=>tag==="v2"?modern:this.env.SUPABASE_SECRET_KEY;
+    const current=modern?"v2":"legacy";
     if(b.action==="request"){
       if(auth.sent>now-60000)return {error:"Wait one minute before requesting another code."};
       const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
-      Object.assign(auth,{sent:now,remaining:5,otp:await customerDigest(b.id+":otp:"+code,this.env.SUPABASE_SECRET_KEY)});
+      Object.assign(auth,{sent:now,remaining:5,otp:await customerDigest(b.id+":otp:"+code,keyFor(current)),otpKey:current});
       await s.put("auth",auth);
       return {code}
     }
     if(b.action==="verify"||b.action==="login"){
-      const pin=await customerDigest(b.id+":pin:"+b.mobile+":"+b.pin,this.env.SUPABASE_SECRET_KEY);
+      const pinWith=tag=>customerDigest(b.id+":pin:"+b.mobile+":"+b.pin,keyFor(tag));
+      const pin=await pinWith(current);
       if(b.action==="verify"){
-        if(!auth.otp||auth.sent+600000<=now||auth.remaining<=0)return {error:"Request a new email code."};
-        if(!sameDigest(auth.otp,await customerDigest(b.id+":otp:"+b.code,this.env.SUPABASE_SECRET_KEY))){
+        if(!auth.otp||auth.sent+600000<=now||auth.remaining<=0||!keyFor(auth.otpKey))return {error:"Request a new email code."};
+        if(!sameDigest(auth.otp,await customerDigest(b.id+":otp:"+b.code,keyFor(auth.otpKey)))){
           auth.remaining--;await s.put("auth",auth);return {error:"Incorrect email code."}
         }
-        delete auth.otp;
-        auth.device=crypto.randomUUID();auth.deviceUntil=now+30*86400000;auth.pin=pin;
+        delete auth.otp;delete auth.otpKey;
+        auth.device=crypto.randomUUID();auth.deviceUntil=now+30*86400000;auth.pin=pin;auth.pinKey=current;
       }else{
         if(!auth.device||auth.deviceUntil<=now||auth.device!==b.token)return {error:"Verify your email on this device first."};
-        if(!sameDigest(auth.pin,pin)){
+        if(!keyFor(auth.pinKey))return {error:"Verify your email on this device first."};
+        if(!sameDigest(auth.pin,auth.pinKey===current?pin:await pinWith(auth.pinKey))){
           auth.failed=(auth.failed||0)+1;
           if(auth.failed>=5)delete auth.device;
           await s.put("auth",auth);return {error:"Check your mobile number and PIN or verify your email again."}
         }
       }
+      if(auth.pinKey!==current&&current==="v2"){auth.pin=pin;auth.pinKey=current}
       auth.failed=0;auth.session=crypto.randomUUID();auth.until=now+3600000;
       await s.put("auth",auth);return {device:auth.device,session:auth.session};
     }

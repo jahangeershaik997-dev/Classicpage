@@ -1,0 +1,58 @@
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#30261b,transparent 55%),#090a0c;color:#f6f1e9;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{margin:4vh auto;padding:0 16px;max-width:620px}
+main.wide{max-width:1180px}
+header{text-align:center;color:#edce90;font:600 18px Georgia,serif;letter-spacing:.24em}
+header .muted{font:13px system-ui;letter-spacing:.04em;margin-top:4px}
+article,.panel{background:#141518;border:1px solid #51442c;border-radius:18px;padding:clamp(16px,5vw,36px);margin:20px 0}
+.panel{padding:clamp(14px,3vw,24px)}
+h1{font:clamp(28px,7vw,36px) Georgia,serif;margin:10px 0 2px}
+h2{font:22px Georgia,serif;margin:0 0 12px;color:#f3dfb2}
+.testband{background:#3a2a12;color:#ffd98a;border:1px solid #8a6a2c;border-radius:8px;text-align:center;font-weight:700;letter-spacing:.08em;padding:6px;font-size:13px}
+.meta{display:flex;flex-wrap:wrap;gap:4px 16px;color:#ecd09a;font-size:13px;letter-spacing:.04em}
+.muted{color:#bcb6ab}.small{font-size:13px}.center{text-align:center}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+table{width:100%;border-collapse:collapse;margin:20px 0;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:11px 4px;border-bottom:1px solid #ffffff18;font-size:clamp(13px,3.6vw,15px);vertical-align:top}
+th{color:#bcb6ab;font-weight:500}
+td:first-child,th:first-child{text-align:left;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:1fr auto;color:#ccc;gap:8px 12px;margin:0;font-variant-numeric:tabular-nums}
+dd{margin:0;text-align:right}
+dt.total,dd.total{font-size:22px;color:#f7d692;margin-top:8px;font-weight:600}
+dt.sub,dd.sub{font-size:13px;color:#9d978c}
+#status{overflow-wrap:anywhere;min-height:1.5em}
+#status.bad{color:#f0a4a4}#status.good{color:#9fe0b0}
+.actions{display:grid;gap:10px}
+button,.button{width:100%;border:none;border-radius:10px;min-height:48px;background:#efd091;color:#19160e;font:600 15px system-ui,-apple-system,sans-serif;cursor:pointer;padding:0 16px;touch-action:manipulation}
+button.ghost{background:transparent;color:#eed197;border:1px solid #51442c}
+button.small{width:auto;min-height:36px;font-size:13px}
+button:disabled{opacity:.55;cursor:progress}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #efd091;outline-offset:2px}
+#support{margin-top:18px;border-top:1px solid #ffffff14;padding-top:12px}
+#support a{color:#eed197}
+/* CRM */
+nav.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+nav.tabs button{width:auto;min-height:40px;background:#1c1d21;color:#eed197;border:1px solid #51442c}
+nav.tabs button[aria-selected=true]{background:#efd091;color:#19160e}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+label{display:grid;gap:4px;font-size:13px;color:#bcb6ab}
+input,select,textarea{width:100%;min-height:42px;background:#0d0e10;color:#f6f1e9;border:1px solid #3d3423;border-radius:8px;padding:8px 10px;font:15px system-ui,sans-serif}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.chip{display:inline-block;border-radius:99px;padding:2px 10px;font-size:12px;border:1px solid #51442c;color:#ecd09a;white-space:nowrap}
+.chip.paid,.chip.sent,.chip.delivered,.chip.read,.chip.accepted{color:#9fe0b0;border-color:#2f6b40}
+.chip.failed,.chip.dead,.chip.revoked,.chip.expired{color:#f0a4a4;border-color:#7a3030}
+.chip.refunded,.chip.partially_refunded{color:#a8c8ff;border-color:#34507d}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.kpi{background:#0d0e10;border:1px solid #3d3423;border-radius:12px;padding:12px}.kpi b{display:block;font-size:20px;color:#f7d692}
+.warn{color:#ffcf7a}
+canvas.qr{display:block;width:min(100%,240px);margin:12px auto;background:#fff;border-radius:8px}
+dialog{background:#141518;color:#f6f1e9;border:1px solid #51442c;border-radius:16px;max-width:min(680px,94vw);width:100%}
+dialog::backdrop{background:#000a}
+@media print{
+ body{background:#fff;color:#000}
+ button,.actions,nav,.noprint{display:none!important}
+ article,article *{color:#000!important;background:#fff!important;border-color:#999!important}
+ .testband{border:2px solid #000!important}
+}

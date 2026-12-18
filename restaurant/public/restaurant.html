@@ -1,25 +1,31 @@
 <!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
-<title>Restaurant bill · Classic Page</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#30261b,transparent 55%),#090a0c;color:#f6f1e9;font:16px/1.5 system-ui,sans-serif}
-main{margin:5vh auto;padding:0 16px;max-width:590px}header{text-align:center;color:#edce90;letter-spacing:.24em;font:600 18px Georgia;letter-spacing:.24em}
-article{background:#141518;border:1px solid #51442c;border-radius:18px;padding:clamp(16px,5vw,36px);margin:24px 0}
-h1{font:36px Georgia;margin:8px 0 0}small,#number{color:#ecd09a;letter-spacing:.075em;font-size:12px}
-table{width:100%;border-collapse:collapse;margin:24px 0;font-variant-numeric:tabular-nums}
-th,td{text-align:right;padding:12px 3px;border-bottom:1px solid #ffffff18;font-size:clamp(12px,3.6vw,15px)}
-th{color:#bcb6ab;font-weight:500}td:first-child,th:first-child{text-align:left;overflow-wrap:anywhere;max-width:36vw}
-dl{display:grid;grid-template-columns:1fr auto;color:#ccc;gap:10px}dd{margin:0;text-align:right}
-dt:last-of-type,dd:last-child{font-size:22px;color:#f7d692;margin-top:10px;font-weight:600}
-button{width:100%;border:none;border-radius:9px;min-height:48px;background:#efd091;color:#19160e;font:600 15px system-ui;cursor:pointer}
-button:disabled{opacity:.55}#refresh{background:transparent;color:#eed197}#status{overflow-wrap:anywhere}
-@media print{button{display:none}body,article,article *{color:black!important;background:white}}
-</style></head><body><main><header>CLASSIC PAGE</header><article>
-<small>TEST — NO REAL PAYMENT</small><h1>Restaurant bill</h1><div id="number"></div>
-<section id="details" hidden><table><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody></tbody></table>
-<dl><dt>Subtotal</dt><dd></dd><dt>Discount</dt><dd></dd><dt id="taxLabel">Tax</dt><dd></dd><dt>Total</dt><dd></dd></dl></section>
-<p id="status" role="status">Loading bill…</p><button hidden id="pay">Pay in test mode</button>
-<button hidden id="refresh">Check payment status</button><button hidden id="print">Print test receipt</button>
-</article></main><script type="module" src="/restaurant.js"></script></body></html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#090a0c">
+<title>Restaurant bill · TEST</title>
+<link rel="stylesheet" href="/restaurant.css">
+</head><body><main>
+<header><div id="brand">CLASSIC PAGE</div><div id="brandSub" class="muted"></div></header>
+<article>
+<div class="testband" role="note">TEST — NO REAL PAYMENT</div>
+<h1>Restaurant bill</h1>
+<div class="meta"><span id="number"></span><span id="issued"></span></div>
+<section id="details" hidden>
+ <table><caption class="sr">Items</caption>
+  <thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Price</th><th scope="col">Amount</th></tr></thead>
+  <tbody></tbody></table>
+ <dl id="totals"></dl>
+ <p id="taxNote" class="muted small"></p>
+</section>
+<p id="status" role="status" aria-live="polite">Loading bill…</p>
+<div class="actions">
+ <button hidden id="pay" type="button">Pay in test mode</button>
+ <button hidden id="refresh" type="button" class="ghost">Check payment status</button>
+ <button hidden id="print" type="button" class="ghost">Print receipt</button>
+ <button hidden id="download" type="button" class="ghost">Download receipt</button>
+</div>
+<footer id="support" class="muted small"></footer>
+</article>
+<p class="muted small center">Payments are processed by Razorpay in TEST mode. No real money moves.</p>
+</main><script type="module" src="/restaurant.js"></script></body></html>

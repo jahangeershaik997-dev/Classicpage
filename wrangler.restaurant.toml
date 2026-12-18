@@ -1,10 +1,63 @@
+# Isolated restaurant SANDBOX Worker. TEST MODE ONLY. Never deploy this with live Razorpay keys.
+# Deploy only with:  npx wrangler deploy --config wrangler.restaurant.toml
+# It does not touch the production Worker "classicpage" (wrangler.toml) or its routes.
 name = "classicpage-restaurant-test"
 main = "restaurant/test-worker.js"
 compatibility_date = "2026-12-13"
 workers_dev = false
 preview_urls = false
+
+# Served only on this dedicated hostname (Cloudflare creates the DNS record and certificate).
+# The Worker also refuses any other Host header (ALLOWED_HOSTS).
+routes = [
+  { pattern = "restaurant-test.classicpage.in", custom_domain = true }
+]
+
 [assets]
 directory = "./restaurant/public"
 run_worker_first = ["/api/*"]
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+
 [vars]
 RAZORPAY_MODE = "test"
+ALLOWED_HOSTS = "restaurant-test.classicpage.in"
+# Guard: the Worker refuses to run if RESTAURANT_TEST_DB_URL equals this production project URL.
+PRODUCTION_SUPABASE_URL = "https://yhdlzgtlldkpjbnyqvjl.supabase.co"
+TEST_NOTIFICATIONS = "disabled"
+# Set as plain vars in the dashboard (not secret) when ready:
+#   RESTAURANT_TEST_DB_PUBLISHABLE_KEY, SMTP_USERNAME, WA_VERSION, WA_PHONE_ID, WA_LANGUAGE,
+#   WA_APPROVED_TEMPLATE, WA_REFUND_TEMPLATE, TEST_* recipients (see DEPLOYMENT_CHECKLIST.md)
+
+[secrets]
+# `wrangler deploy` fails if any of these is missing on the Worker. Values are set privately with
+# `npx wrangler secret put NAME --config wrangler.restaurant.toml` or in the Cloudflare dashboard.
+required = [
+  "RAZORPAY_KEY_ID",
+  "RAZORPAY_KEY_SECRET",
+  "RAZORPAY_WEBHOOK_SECRET",
+  "RESTAURANT_TEST_DB_URL",
+  "RESTAURANT_TEST_DB_SECRET"
+]
+
+# Workers Rate Limiting (per IP for customers, per user for the CRM). namespace_id: any unique integer per account.
+[[ratelimits]]
+name = "RL_CUSTOMER"
+namespace_id = "41001"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+[[ratelimits]]
+name = "RL_ADMIN"
+namespace_id = "41002"
+  [ratelimits.simple]
+  limit = 120
+  period = 60
+
+# Every 5 minutes: reconcile stale order locks / missed webhooks, retry due receipts.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true

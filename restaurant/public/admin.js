@@ -1,0 +1,248 @@
+// Restaurant owner CRM (sandbox). Auth: Supabase Auth of the restaurant TEST project; every API call is
+// authorised server-side by the Worker and again by the database functions.
+const $ = id => document.getElementById(id);
+const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((n || 0) / 100);
+const when = d => d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const KEY = 'cp-restaurant-session';
+let cfg, session = JSON.parse(sessionStorage.getItem(KEY) || 'null'), catalog, offset = 0;
+const PAGE = 50;
+
+function note(text, bad) { const m = $('msg'); m.textContent = text || ''; m.className = 'small ' + (bad ? 'warn' : ''); }
+
+async function auth(grant, body) {
+  const r = await fetch(cfg.supabase_url + '/auth/v1/token?grant_type=' + grant, { method: 'POST',
+    headers: { apikey: cfg.publishable_key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw Error('Sign-in failed. Check your email and password.');
+  const s = await r.json();
+  session = { access: s.access_token, refresh: s.refresh_token, until: Date.now() + (s.expires_in - 60) * 1000 };
+  sessionStorage.setItem(KEY, JSON.stringify(session));
+}
+
+async function api(route, body, method = body === undefined ? 'GET' : 'POST', raw = false) {
+  if (session && Date.now() > session.until) { try { await auth('refresh_token', { refresh_token: session.refresh }); } catch { signOut(); throw Error('Session expired. Sign in again.'); } }
+  const r = await fetch('/api/restaurant/admin/' + route, { method, cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + session?.access, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+    body: method === 'POST' ? JSON.stringify(body) : undefined });
+  if (raw && r.ok) return r;
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { signOut(); throw Error('Please sign in again.'); }
+  if (!r.ok) throw Error(data.message || 'Request failed.');
+  return data;
+}
+
+function signOut() { session = null; sessionStorage.removeItem(KEY); $('app').hidden = true; $('login').hidden = false; }
+
+function tab(name) {
+  document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== name);
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
+  note('');
+  ({ bills: loadBills, reports: runReport, consents: loadConsents })[name]?.().catch(e => note(e.message, true));
+}
+
+const formData = form => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, v === 'true' ? true : v === 'false' ? false : v]));
+function fill(form, obj) { for (const el of form.elements) if (el.name) el.value = obj[el.name] ?? (el.tagName === 'SELECT' ? el.options[0]?.value : ''); }
+const num = v => v === '' || v === undefined || v === null ? null : Number(v);
+
+async function loadCatalog() {
+  catalog = await api('catalog');
+  const cats = Object.fromEntries(catalog.categories.map(c => [c.id, c]));
+  // cart
+  $('cart').innerHTML = catalog.items.filter(i => i.active && cats[i.category_id]?.active).map(i =>
+    `<label>${esc(i.name)} · ${money(i.price_paise)}<input type="number" min="0" max="99" value="0" data-item="${i.id}" data-price="${i.price_paise}"></label>`).join('') || '<p class="muted">Add menu items first.</p>';
+  $('discount').innerHTML = '<option value="">Automatic (best qualifying offer)</option>' +
+    catalog.discounts.filter(d => d.active).map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
+  $('cart').oninput = $('discount').onchange = preview; preview();
+  // menu
+  $('menuRows').innerHTML = catalog.items.map(i => `<tr><td>${esc(i.name)}<div class="muted small">${esc(i.sku)}</div></td><td>${esc(cats[i.category_id]?.name)}</td><td>${money(i.price_paise)}</td><td>${i.active ? 'Yes' : 'No'}</td><td><button class="ghost small" data-edit-item="${i.id}" type="button">Edit</button></td></tr>`).join('');
+  $('itemForm').category_id.innerHTML = catalog.categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $('catList').innerHTML = catalog.categories.map(c => `<button class="ghost small" data-edit-cat="${c.id}" type="button">${esc(c.name)} · ${c.kind}${c.active ? '' : ' (off)'}</button>`).join(' ');
+  $('taxList').innerHTML = catalog.taxes.map(t => `<button class="ghost small" data-edit-tax="${t.id}" type="button">${esc(t.code)} ${(t.rate_bp / 100).toFixed(2)}%${t.active ? '' : ' (off)'}</button>`).join(' ') || '<p class="muted">No tax configured.</p>';
+  $('discList').innerHTML = catalog.discounts.map(d => `<button class="ghost small" data-edit-disc="${d.id}" type="button">${esc(d.name)}${d.auto_apply ? ' · auto' : ''}${d.active ? '' : ' (off)'}</button>`).join(' ');
+  fill($('settingsForm'), { ...catalog.settings, prices_include_tax: String(catalog.settings.prices_include_tax) });
+}
+
+function cartLines() {
+  return [...document.querySelectorAll('[data-item]')].map(i => ({ item_id: Number(i.dataset.item), qty: Number(i.value), price: Number(i.dataset.price) }))
+    .filter(l => Number.isInteger(l.qty) && l.qty > 0);
+}
+// Preview only; the server computes the binding amount.
+function preview() {
+  const lines = cartLines(), qty = lines.reduce((a, l) => a + l.qty, 0), sub = lines.reduce((a, l) => a + l.qty * l.price, 0);
+  const pick = $('discount').value ? catalog.discounts.filter(d => String(d.id) === $('discount').value)
+    : catalog.discounts.filter(d => d.active && d.auto_apply);
+  let best = 0, name = '';
+  for (const d of pick) if (qty >= d.min_quantity && sub >= d.min_subtotal_paise) {
+    let v = d.kind === 'percent' ? Math.floor((sub * d.value + 5000) / 10000) : d.value;
+    v = Math.min(v, d.max_discount_paise || v, sub - 1);
+    if (v > best) { best = v; name = d.name; }
+  }
+  $('preview').textContent = lines.length ? `${qty} item(s) · subtotal ${money(sub)}${best ? ' · ' + name + ' −' + money(best) : ''} · estimated total ${money(sub - best)}${catalog.settings.prices_include_tax ? ' (tax included)' : ' + tax'}` : 'Choose quantities to build the bill.';
+}
+
+function drawQr(text) {
+  const qr = new window.ClassicQR(-1, 1); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), c = $('qr'), s = 6;
+  c.width = c.height = (n + 8) * s;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) g.fillRect((x + 4) * s, (y + 4) * s, s, s);
+}
+
+function showIssued(r) {
+  $('issued').hidden = false;
+  $('issuedNo').textContent = 'Bill TEST-' + r.bill_no;
+  $('issuedAmt').textContent = (r.amount_paise ? money(r.amount_paise) + ' · ' : '') + 'link valid until ' + when(r.expires_at);
+  $('issuedLink').value = r.link;
+  drawQr(r.link);
+}
+
+async function issue() {
+  const lines = cartLines();
+  if (!lines.length) return note('Add at least one item.', true);
+  $('issue').disabled = true;
+  try {
+    const r = await api('bills', { lines: lines.map(({ item_id, qty }) => ({ item_id, qty })), discount_id: num($('discount').value),
+      valid_minutes: num($('validity').value), table_label: $('table').value, note: $('note').value });
+    showIssued(r); note('Bill created.');
+    document.querySelectorAll('[data-item]').forEach(i => i.value = 0); preview();
+  } catch (e) { note(e.message, true); } finally { $('issue').disabled = false; }
+}
+
+function filterQuery() {
+  const p = new URLSearchParams();
+  for (const [k, id] of [['q', 'fq'], ['status', 'fstatus'], ['from', 'ffrom'], ['to', 'fto']]) if ($(id).value) p.set(k, $(id).value.trim());
+  return p;
+}
+async function loadBills() {
+  const p = filterQuery(); p.set('limit', PAGE); p.set('offset', offset);
+  const r = await api('bills?' + p);
+  $('count').textContent = `${r.total} bill(s)`;
+  $('billRows').innerHTML = r.rows.map(b => `<tr><td>${esc(b.number)}${b.table_label ? '<div class="muted small">' + esc(b.table_label) + '</div>' : ''}${b.needs_attention ? '<div class="warn small">⚠ ' + esc(b.needs_attention) + '</div>' : ''}</td>
+    <td><span class="chip ${esc(b.status)}">${esc(b.status.replace('_', ' '))}</span></td><td>${when(b.created_at)}</td><td>${money(b.amount_paise)}</td>
+    <td>${b.refunded_paise ? money(b.refunded_paise) : '—'}</td><td class="small">${Object.entries(b.notifications || {}).map(([k, v]) => `<span class="chip ${esc(k)}">${esc(k)} ${v}</span>`).join(' ') || '—'}</td>
+    <td><button class="ghost small" data-bill="${b.id}" type="button">Open</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No bills match.</td></tr>';
+  $('prev').disabled = offset === 0; $('next').disabled = offset + PAGE >= r.total;
+}
+
+async function openBill(id) {
+  const b = await api('bill?id=' + id);
+  const unpaid = !['paid', 'partially_refunded', 'refunded'].includes(b.status);
+  $('detailBody').innerHTML = `<h2>${esc(b.number)} <span class="chip ${esc(b.status)}">${esc(b.status)}</span></h2>
+  <p class="muted small">Created ${when(b.created_at)} · expires ${when(b.expires_at)}${b.paid_at ? ' · paid ' + when(b.paid_at) : ''}${b.revoked_at ? ' · cancelled: ' + esc(b.revoke_reason || '') : ''}</p>
+  ${b.needs_attention ? `<p class="warn">⚠ ${esc(b.needs_attention)} <button class="ghost small" data-resolve="${b.id}" type="button">Mark resolved</button></p>` : ''}
+  <table>${b.items.map(i => `<tr><td>${i.qty} × ${esc(i.name)}</td><td>${money(i.amount)}</td></tr>`).join('')}
+  <tr><td>Subtotal</td><td>${money(b.subtotal)}</td></tr>${b.discount ? `<tr><td>Discount · ${esc(b.discount_name)}</td><td>−${money(b.discount)}</td></tr>` : ''}
+  ${b.tax_lines.map(t => `<tr><td>${esc(t.name)} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (incl.)' : ''}</td><td>${money(t.amount)}</td></tr>`).join('')}
+  <tr><td><b>Total</b></td><td><b>${money(b.amount_paise)}</b></td></tr>${b.refunded_paise ? `<tr><td>Refunded</td><td>${money(b.refunded_paise)}</td></tr>` : ''}</table>
+  <h2>Payments</h2>${b.payments.map(p => `<p class="small"><span class="chip ${esc(p.status)}">${esc(p.status)}</span> ${esc(p.payment_id)} · ${money(p.amount_paise)} · ${esc(p.method || '')} ${p.error_description ? '· ' + esc(p.error_description) : ''}</p>`).join('') || '<p class="muted small">None yet.</p>'}
+  <h2>Refunds</h2>${b.refunds.map(r => `<p class="small"><span class="chip ${esc(r.status === 'processed' ? 'refunded' : r.status)}">${esc(r.status)}</span> ${esc(r.refund_id)} · ${money(r.amount_paise)}</p>`).join('') || '<p class="muted small">None. Refunds are issued from the Razorpay dashboard and tracked here automatically.</p>'}
+  <h2>Receipts</h2>${b.notifications.map(n => `<p class="small"><span class="chip ${esc(n.status)}">${esc(n.status)}</span> ${esc(n.kind.replace('_', ' '))} · ${esc(n.channel)} → ${esc(n.role)} ${esc(n.recipient)} · tries ${n.attempts}${n.last_error ? ' · ' + esc(n.last_error) : ''} ${['failed', 'dead'].includes(n.status) ? `<button class="ghost small" data-retry="${n.id}" type="button">Retry</button>` : ''}</p>`).join('') || '<p class="muted small">None.</p>'}
+  <h2>Activity</h2><div class="small muted">${b.events.map(e => `${when(e.at)} · ${esc(e.source)} · ${esc(e.type)} · ${esc(e.outcome || '')}`).join('<br>')}</div>
+  <div class="actions" style="margin-top:16px">${unpaid && !b.revoked_at ? `<button data-reissue="${b.id}" type="button">New private link + QR</button><button class="ghost" data-revoke="${b.id}" type="button">Cancel bill</button>` : ''}
+  <button class="ghost" data-receipt type="button">Download receipt</button></div>`;
+  $('detailBody').dataset.bill = JSON.stringify(b);
+  $('detail').showModal();
+}
+
+function receiptDownload(b) {
+  const lines = ['TEST — NO REAL PAYMENT', b.restaurant?.name || 'Restaurant (test)', 'Bill ' + b.number + ' · ' + when(b.created_at), '',
+    ...b.items.map(i => `${i.qty} × ${i.name} @ ${money(i.unit)} = ${money(i.amount)}`), '', 'Subtotal ' + money(b.subtotal),
+    ...(b.discount ? ['Discount (' + b.discount_name + ') -' + money(b.discount)] : []),
+    ...b.tax_lines.map(t => `${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''} ${money(t.amount)}`),
+    'Total ' + money(b.amount_paise), b.payment_id ? 'Test payment ' + b.payment_id : 'Unpaid', b.refunded_paise ? 'Refunded ' + money(b.refunded_paise) : '',
+    '', 'TEST — NO REAL PAYMENT'];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/plain' }));
+  a.download = 'TEST-receipt-' + b.number + '.txt'; document.body.append(a); a.click(); a.remove();
+}
+
+async function runReport() {
+  const p = new URLSearchParams({ bucket: $('bucket').value });
+  if ($('rfrom').value) p.set('from', $('rfrom').value); if ($('rto').value) p.set('to', $('rto').value);
+  const r = await api('report?' + p);
+  const sum = k => r.rows.reduce((a, x) => a + Number(x[k] || 0), 0);
+  $('kpis').innerHTML = [['Paid bills', sum('paid_bills')], ['Gross', money(sum('gross_paise'))], ['Refunded', money(sum('refunded_paise'))],
+    ['Net', money(sum('net_paise'))], ['Needs attention', r.open_attention]].map(([k, v]) => `<div class="kpi">${k}<b>${v}</b></div>`).join('');
+  $('reportRows').innerHTML = r.rows.map(x => `<tr><td>${esc(x.period)}</td><td>${x.paid_bills}</td><td>${money(x.gross_paise)}</td><td>${money(x.discount_paise)}</td><td>${money(x.tax_paise)}</td><td>${money(x.refunded_paise)}</td><td>${money(x.net_paise)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No paid bills in this range.</td></tr>';
+}
+
+async function loadConsents() {
+  const rows = await api('consents');
+  $('consentRows').innerHTML = rows.map(c => `<tr><td>${esc(c.recipient)}</td><td>${esc(c.role)}</td><td>${when(c.granted_at)}</td><td>${esc(c.source)}</td><td>${c.revoked_at ? when(c.revoked_at) + ' · ' + esc(c.revoke_source || '') : '—'}</td><td>${c.revoked_at ? '' : `<button class="ghost small" data-revoke-consent="${esc(c.recipient)}" type="button">Revoke</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No consent recorded.</td></tr>';
+}
+
+async function save(route, body, done = 'Saved.') {
+  try { await api(route, body); note(done); await loadCatalog(); } catch (e) { note(e.message, true); }
+}
+
+function wire() {
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
+  $('signout').onclick = signOut;
+  $('issue').onclick = issue;
+  $('copyLink').onclick = () => navigator.clipboard?.writeText($('issuedLink').value).then(() => note('Link copied.'));
+  $('printQr').onclick = () => { const w = window.open('', '_blank', 'noopener=no'); if (!w) return;
+    w.document.write(`<title>${esc($('issuedNo').textContent)}</title><p style="font:bold 18px Arial;text-align:center">${esc($('issuedNo').textContent)}<br>TEST — NO REAL PAYMENT</p><img style="display:block;margin:auto;width:300px" src="${$('qr').toDataURL()}">`);
+    w.document.close(); w.print(); };
+  $('search').onclick = () => { offset = 0; loadBills().catch(e => note(e.message, true)); };
+  $('prev').onclick = () => { offset = Math.max(0, offset - PAGE); loadBills().catch(e => note(e.message, true)); };
+  $('next').onclick = () => { offset += PAGE; loadBills().catch(e => note(e.message, true)); };
+  $('csv').onclick = async () => {
+    try { const r = await api('export.csv?' + filterQuery(), undefined, 'GET', true);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'restaurant-test-bills.csv';
+      document.body.append(a); a.click(); a.remove(); } catch (e) { note(e.message, true); } };
+  $('runReport').onclick = () => runReport().catch(e => note(e.message, true));
+  $('closeDetail').onclick = () => $('detail').close();
+  document.body.addEventListener('click', async ev => {
+    const t = ev.target.closest('button'); if (!t) return;
+    const d = t.dataset;
+    try {
+      if (d.bill) await openBill(d.bill);
+      else if (d.retry) { await api('notification/retry', { id: Number(d.retry) }); note('Queued for retry.'); $('detail').close(); }
+      else if (d.revoke) { const reason = prompt('Reason for cancelling this bill?'); if (reason === null) return;
+        await api('bill/revoke', { id: d.revoke, reason }); note('Bill cancelled.'); $('detail').close(); loadBills(); }
+      else if (d.reissue) { const r = await api('bill/reissue', { id: d.reissue, valid_minutes: num($('validity').value) });
+        $('detail').close(); tab('new'); showIssued(r); note('New link created. The previous link no longer works.'); }
+      else if (d.resolve) { await api('bill/resolve', { id: d.resolve, note: prompt('Resolution note (e.g. refunded in Razorpay)') || '' }); $('detail').close(); loadBills(); }
+      else if ('receipt' in d) receiptDownload(JSON.parse($('detailBody').dataset.bill));
+      else if (d.editItem) { const i = catalog.items.find(x => String(x.id) === d.editItem); fill($('itemForm'), { ...i, price: (i.price_paise / 100).toFixed(2), active: String(i.active) }); $('itemForm').sku.readOnly = true; }
+      else if (d.editCat) { const c = catalog.categories.find(x => String(x.id) === d.editCat); fill($('catForm'), { ...c, active: String(c.active) }); }
+      else if (d.editTax) { const x = catalog.taxes.find(y => String(y.id) === d.editTax); fill($('taxForm'), { ...x, active: String(x.active) }); $('taxForm').code.readOnly = true; }
+      else if (d.editDisc) { const x = catalog.discounts.find(y => String(y.id) === d.editDisc); fill($('discForm'), { ...x, active: String(x.active), auto_apply: String(x.auto_apply) }); }
+      else if (d.revokeConsent) { await api('consent', { action: 'revoke', recipient: d.revokeConsent }); loadConsents(); }
+    } catch (e) { note(e.message, true); }
+  });
+  $('itemForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
+    save('item', { id: num(f.id), category_id: num(f.category_id), sku: f.sku, name: f.name, description: f.description,
+      price_paise: Math.round(Number(f.price) * 100), active: f.active }).then(() => { ev.target.reset(); ev.target.sku.readOnly = false; }); };
+  $('catForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target); save('category', { id: num(f.id), name: f.name, kind: f.kind, active: f.active }).then(() => ev.target.reset()); };
+  $('taxForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
+    save('tax', { id: num(f.id), code: f.code, name: f.name, rate_bp: num(f.rate_bp), active: f.active }).then(() => { ev.target.reset(); ev.target.code.readOnly = false; }); };
+  $('discForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
+    save('discount', { id: num(f.id), name: f.name, kind: f.kind, value: num(f.value), min_quantity: num(f.min_quantity),
+      min_subtotal_paise: num(f.min_subtotal_paise), auto_apply: f.auto_apply, active: f.active }).then(() => ev.target.reset()); };
+  $('settingsForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
+    save('settings', { ...f, bill_validity_minutes: num(f.bill_validity_minutes) }, 'Restaurant details saved.'); };
+  $('consentForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
+    try { await api('consent', { action: 'grant', ...f }); ev.target.reset(); note('Consent recorded.'); loadConsents(); } catch (e) { note(e.message, true); } };
+  $('loginForm').onsubmit = async ev => {
+    ev.preventDefault(); $('loginMsg').textContent = 'Signing in…';
+    try { await auth('password', { email: $('email').value.trim(), password: $('password').value }); $('password').value = ''; await start(); }
+    catch (e) { $('loginMsg').textContent = e.message; }
+  };
+}
+
+async function start() {
+  try {
+    const me = await api('session');
+    $('who').textContent = 'Signed in as ' + me.display_name + ' (' + me.role + ')';
+    $('login').hidden = true; $('app').hidden = false;
+    await loadCatalog(); tab('new');
+  } catch (e) { signOut(); $('loginMsg').textContent = e.message === 'You do not have access to this action.' ? 'This account is not a restaurant owner.' : e.message; }
+}
+
+(async () => {
+  wire();
+  try { cfg = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json(); } catch {}
+  if (!cfg?.publishable_key) { $('login').hidden = false; $('loginMsg').textContent = 'The sandbox is not configured yet (missing RESTAURANT_TEST_DB_PUBLISHABLE_KEY).'; return; }
+  if (session) start(); else $('login').hidden = false;
+})();

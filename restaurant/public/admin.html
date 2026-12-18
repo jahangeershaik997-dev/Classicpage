@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>Restaurant CRM · TEST</title>
+<link rel="stylesheet" href="/restaurant.css">
+</head><body><main class="wide">
+<header>CLASSIC PAGE<div class="muted">Restaurant CRM · sandbox</div></header>
+<div class="testband" role="note">TEST — NO REAL PAYMENT · Razorpay test mode only</div>
+
+<section id="login" class="panel" hidden>
+ <h2>Owner sign in</h2>
+ <form id="loginForm" class="grid">
+  <label>Email<input id="email" type="email" autocomplete="username" required></label>
+  <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+  <button type="submit">Sign in</button>
+ </form>
+ <p id="loginMsg" class="muted small" role="status"></p>
+</section>
+
+<section id="app" hidden>
+ <div class="row"><span id="who" class="muted small"></span><button id="signout" class="ghost small" type="button">Sign out</button></div>
+ <nav class="tabs" role="tablist">
+  <button data-tab="new" type="button">New bill</button><button data-tab="bills" type="button">Bills</button>
+  <button data-tab="reports" type="button">Reports</button><button data-tab="menu" type="button">Menu</button>
+  <button data-tab="pricing" type="button">Taxes &amp; discounts</button><button data-tab="settings" type="button">Restaurant</button>
+  <button data-tab="consents" type="button">WhatsApp consent</button>
+ </nav>
+ <p id="msg" role="status" class="small"></p>
+
+ <section data-panel="new" class="panel">
+  <h2>Create a bill</h2>
+  <div id="cart" class="grid"></div>
+  <div class="grid" style="margin-top:12px">
+   <label>Discount<select id="discount"></select></label>
+   <label>Link valid for (minutes)<input id="validity" type="number" min="5" max="10080" placeholder="default"></label>
+   <label>Table / reference<input id="table" maxlength="40"></label>
+   <label>Note<input id="note" maxlength="200"></label>
+  </div>
+  <p id="preview" class="muted"></p>
+  <button id="issue" type="button">Create bill and private link</button>
+  <div id="issued" hidden class="panel">
+   <p><b id="issuedNo"></b> · <span id="issuedAmt"></span></p>
+   <label>Private checkout link (shown once — share only with this customer)<input id="issuedLink" readonly></label>
+   <div class="row"><button id="copyLink" class="ghost small" type="button">Copy link</button><button id="printQr" class="ghost small" type="button">Print QR</button></div>
+   <canvas id="qr" class="qr" aria-label="QR code for the private bill link"></canvas>
+  </div>
+ </section>
+
+ <section data-panel="bills" class="panel" hidden>
+  <h2>Bills</h2>
+  <div class="grid">
+   <label>Bill number<input id="fq" placeholder="TEST-12"></label>
+   <label>Status<select id="fstatus"><option value="">All</option><option>open</option><option>pending</option><option>paid</option><option>failed</option><option>partially_refunded</option><option>refunded</option><option>expired</option><option>revoked</option><option>creating</option></select></label>
+   <label>From<input id="ffrom" type="date"></label><label>To<input id="fto" type="date"></label>
+  </div>
+  <div class="row" style="margin:12px 0"><button id="search" type="button" class="small">Search</button><button id="csv" type="button" class="ghost small">Export CSV</button><span id="count" class="muted small"></span></div>
+  <div class="scroll"><table><thead><tr><th>Bill</th><th>Status</th><th>Created</th><th>Amount</th><th>Refunded</th><th>Receipts</th><th></th></tr></thead><tbody id="billRows"></tbody></table></div>
+  <div class="row"><button id="prev" class="ghost small" type="button">Previous</button><button id="next" class="ghost small" type="button">Next</button></div>
+ </section>
+
+ <section data-panel="reports" class="panel" hidden>
+  <h2>Sales reports</h2>
+  <div class="grid"><label>Period<select id="bucket"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select></label>
+   <label>From<input id="rfrom" type="date"></label><label>To<input id="rto" type="date"></label></div>
+  <button id="runReport" class="small" type="button" style="margin:12px 0">Run report</button>
+  <div id="kpis" class="kpis"></div>
+  <div class="scroll"><table><thead><tr><th>Period (IST)</th><th>Paid bills</th><th>Gross</th><th>Discounts</th><th>Tax</th><th>Refunded</th><th>Net</th></tr></thead><tbody id="reportRows"></tbody></table></div>
+ </section>
+
+ <section data-panel="menu" class="panel" hidden>
+  <h2>Menu</h2>
+  <div class="scroll"><table><thead><tr><th>Item</th><th>Category</th><th>Price</th><th>Active</th><th></th></tr></thead><tbody id="menuRows"></tbody></table></div>
+  <h2>Add or edit item</h2>
+  <form id="itemForm" class="grid"><input type="hidden" name="id">
+   <label>Category<select name="category_id" required></select></label>
+   <label>Code (sku)<input name="sku" required pattern="[a-z0-9][a-z0-9-]{1,39}"></label>
+   <label>Name<input name="name" required maxlength="80"></label>
+   <label>Price (INR)<input name="price" type="number" step="0.01" min="0.01" required></label>
+   <label>Description<input name="description" maxlength="200"></label>
+   <label>Active<select name="active"><option value="true">Yes</option><option value="false">No</option></select></label>
+   <button type="submit">Save item</button>
+  </form>
+  <h2>Categories</h2>
+  <div id="catList" class="small muted"></div>
+  <form id="catForm" class="grid"><input type="hidden" name="id">
+   <label>Name<input name="name" required maxlength="60"></label>
+   <label>Type<select name="kind"><option value="food">Food</option><option value="beverage">Beverage</option></select></label>
+   <label>Active<select name="active"><option value="true">Yes</option><option value="false">No</option></select></label>
+   <button type="submit">Save category</button>
+  </form>
+ </section>
+
+ <section data-panel="pricing" class="panel" hidden>
+  <h2>Tax components</h2>
+  <p class="muted small">Enter only rates confirmed for the restaurant. Rates are basis points: 250 = 2.50%. Whether menu prices include tax is set under Restaurant.</p>
+  <div id="taxList" class="small"></div>
+  <form id="taxForm" class="grid"><input type="hidden" name="id">
+   <label>Code<input name="code" required pattern="[A-Za-z][A-Za-z0-9_]{1,19}"></label>
+   <label>Name<input name="name" required maxlength="60"></label>
+   <label>Rate (basis points)<input name="rate_bp" type="number" min="0" max="10000" required></label>
+   <label>Active<select name="active"><option value="true">Yes</option><option value="false">No</option></select></label>
+   <button type="submit">Save tax</button>
+  </form>
+  <h2>Discounts</h2>
+  <div id="discList" class="small"></div>
+  <form id="discForm" class="grid"><input type="hidden" name="id">
+   <label>Name<input name="name" required maxlength="60"></label>
+   <label>Type<select name="kind"><option value="percent">Percent (basis points)</option><option value="fixed">Fixed (paise)</option></select></label>
+   <label>Value<input name="value" type="number" min="1" required></label>
+   <label>Minimum items<input name="min_quantity" type="number" min="1" max="999" value="1"></label>
+   <label>Minimum subtotal (paise)<input name="min_subtotal_paise" type="number" min="0" value="0"></label>
+   <label>Apply automatically<select name="auto_apply"><option value="false">No (owner chooses)</option><option value="true">Yes</option></select></label>
+   <label>Active<select name="active"><option value="true">Yes</option><option value="false">No</option></select></label>
+   <button type="submit">Save discount</button>
+  </form>
+ </section>
+
+ <section data-panel="settings" class="panel" hidden>
+  <h2>Restaurant details</h2>
+  <p class="muted small">Shown on bills and receipts. Enter only genuine, verified details. Leave GSTIN empty unless registered.</p>
+  <form id="settingsForm" class="grid">
+   <label>Restaurant name<input name="restaurant_name" maxlength="120"></label>
+   <label>Legal name<input name="legal_name" maxlength="160"></label>
+   <label>Address<input name="address" maxlength="400"></label>
+   <label>Phone<input name="phone" maxlength="20"></label>
+   <label>Support email<input name="support_email" type="email" maxlength="160"></label>
+   <label>GSTIN<input name="gstin" maxlength="15"></label>
+   <label>Prices include tax<select name="prices_include_tax"><option value="true">Yes</option><option value="false">No</option></select></label>
+   <label>Default link validity (minutes)<input name="bill_validity_minutes" type="number" min="5" max="10080"></label>
+   <label>Receipt footer<input name="receipt_footer" maxlength="400"></label>
+   <button type="submit">Save details</button>
+  </form>
+ </section>
+
+ <section data-panel="consents" class="panel" hidden>
+  <h2>WhatsApp consent records</h2>
+  <p class="muted small">Record consent only after the person opted in. Sending also requires the number in TEST_*_WHATSAPP and TEST_*_WHATSAPP_CONSENT. Replying STOP revokes consent automatically.</p>
+  <form id="consentForm" class="grid">
+   <label>Number (digits, country code, no +)<input name="recipient" required pattern="[1-9][0-9]{7,14}"></label>
+   <label>Role<select name="role"><option value="customer">Customer</option><option value="owner">Owner</option></select></label>
+   <label>Source of consent<input name="source" required minlength="3" maxlength="120" placeholder="e.g. signed form at counter"></label>
+   <label>Evidence / reference<input name="evidence" maxlength="300"></label>
+   <button type="submit">Record consent</button>
+  </form>
+  <div class="scroll"><table><thead><tr><th>Number</th><th>Role</th><th>Granted</th><th>Source</th><th>Revoked</th><th></th></tr></thead><tbody id="consentRows"></tbody></table></div>
+ </section>
+</section>
+
+<dialog id="detail"><div id="detailBody"></div><button id="closeDetail" class="ghost" type="button">Close</button></dialog>
+</main>
+<script src="/qr.js"></script>
+<script type="module" src="/admin.js"></script></body></html>

@@ -1,0 +1,64 @@
+import { check, errorReply, fail, parseJson, readBody, reply } from './lib/http.js';
+import { checkHost, checkJson, checkOrigin, rateLimit, requireDbConfig, requirePaymentConfig } from './lib/config.js';
+import { createOrder, readBill, reconcile, verifyPayment, webhook } from './lib/payments.js';
+import { processOutbox } from './lib/notify.js';
+import { whatsappWebhook } from './lib/whatsapp.js';
+import { admin } from './lib/admin.js';
+
+const CUSTOMER = { '/api/restaurant/bill': readBill, '/api/razorpay/create-order': createOrder, '/api/razorpay/verify-payment': verifyPayment };
+
+// deps: { sendMail(env, message) } — injected so tests never open sockets.
+export function createApp(deps) {
+  const kick = (env, ctx) => ctx?.waitUntil?.(processOutbox(env, deps).catch(() => () => console.error('restaurant: outbox run incomplete')));
+  return {
+    async fetch(request, env, ctx) {
+      const url = new URL(request.url);
+      const d = { ...deps, ctx, kick: c => kick(env, c || ctx) };
+      try {
+        checkHost(url, env);
+        const route = url.pathname;
+        if (route === '/api/restaurant/config') {
+          requireDbConfig(env);
+          return reply({ supabase_url: env.RESTAURANT_TEST_DB_URL, publishable_key: env.RESTAURANT_TEST_DB_PUBLISHABLE_KEY || null, mode: 'test' });
+        }
+        if (route === '/api/whatsapp/webhook') {
+          requireDbConfig(env);
+          check(['GET', 'POST'].includes(request.method), 'method_not_allowed', 405);
+          return await whatsappWebhook(env, request, url, request.method === 'POST' ? await readBody(request) : null);
+        }
+        if (route.startsWith('/api/restaurant/admin/')) {
+          requireDbConfig(env);
+          check(['GET', 'POST'].includes(request.method), 'method_not_allowed', 405);
+          let data = null;
+          if (request.method === 'POST') { checkOrigin(request, url); checkJson(request); data = parseJson(await readBody(request)); }
+          else if (request.headers.get('origin')) checkOrigin(request, url);
+          return await admin(env, request, url, data, d);
+        }
+        if (route === '/api/razorpay/webhook') {
+          check(request.method === 'POST', 'method_not_allowed', 405);
+          requirePaymentConfig(env);
+          return await webhook(env, request, await readBody(request), ctx, d);
+        }
+        const handler = CUSTOMER[route];
+        if (!handler) fail('not_found', 404);
+        check(request.method === 'POST', 'method_not_allowed', 405);
+        requirePaymentConfig(env);
+        checkOrigin(request, url);
+        checkJson(request);
+        const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+        await rateLimit(env.RL_CUSTOMER, (route === '/api/restaurant/bill' ? 'read:' : 'pay:') + ip);
+        const data = parseJson(await readBody(request));
+        return await handler(env, data, ctx, d);
+      } catch (e) {
+        return errorReply(e);
+      }
+    },
+    // Cron: reconcile stuck orders / missed webhooks, then retry due notifications.
+    async scheduled(_event, env, ctx) {
+      try { requirePaymentConfig(env); } catch { return; }
+      const d = { ...deps, ctx, kick: () => {} };
+      try { await reconcile(env, ctx, d); } catch { console.error('restaurant: reconcile run incomplete'); }
+      try { await processOutbox(env, deps, 20); } catch { console.error('restaurant: outbox run incomplete'); }
+    }
+  };
+}
