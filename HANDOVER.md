@@ -62,7 +62,7 @@ Supabase key with transparent upgrade of existing PINs (E1). The temporary `send
 package.json, package-lock.json (new, dev dependency pg for tests only)
 worker.js                                      wrangler.restaurant.toml
 integrations/google-apps-script/RestaurantTest.gs (new)
-restaurant/README.md  restaurant/app.js (new)  restaurant/test-worker.js
+restaurant/README.md  restaurant/app.js (new)  restaurant/worker.js
 restaurant/lib/{admin,config,db,http,notify,payments,razorpay,smtp,templates,whatsapp}.js (new)
 restaurant/migrations/20261218000100_restaurant_schema.sql (new)
 restaurant/migrations/20261218000200_restaurant_functions.sql (new)

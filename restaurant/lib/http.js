@@ -62,8 +62,13 @@ export function errorReply(e) {
 // fetch with a hard deadline. Timeouts surface as AppError(timeoutCode, 503).
 export async function timedFetch(url, init, ms, timeoutCode = 'provider_unavailable') {
   try {
-    return await fetch(url, { redirect: 'error', ...init, signal: AbortSignal.timeout(ms) });
-  } catch {
+    // Workers' fetch has no redirect: 'error'; take redirects manually and refuse them.
+    const response = await fetch(url, { redirect: 'manual', ...init, signal: AbortSignal.timeout(ms) });
+    if (!init.redirect && response.status >= 300 && response.status < 400) throw new TypeError('redirect refused');
+    return response;
+  } catch (e) {
+    // Name only (e.g. TimeoutError, TypeError): never the message, which can carry provider details.
+    console.error('restaurant: outbound request failed', new URL(url).hostname, e?.name || 'Error');
     fail(timeoutCode, 503);
   }
 }

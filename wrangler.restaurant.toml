@@ -3,16 +3,15 @@
 # It has no public route of its own: the main "classicpage" Worker forwards /restaurant, /admin and
 # the restaurant/Razorpay/WhatsApp APIs to it through the RESTAURANT service binding.
 name = "classicpage-restaurant"
-main = "restaurant/test-worker.js"
+main = "restaurant/worker.js"
 compatibility_date = "2026-12-13"
 workers_dev = false
 preview_urls = false
 
-[assets]
-directory = "./restaurant/public"
-run_worker_first = ["/api/*"]
-html_handling = "auto-trailing-slash"
-not_found_handling = "none"
+# Pages in restaurant/public are bundled into the Worker by this build step.
+[build]
+command = "node restaurant/scripts/build-assets.mjs"
+watch_dir = "restaurant/public"
 
 [vars]
 RAZORPAY_MODE = "test"

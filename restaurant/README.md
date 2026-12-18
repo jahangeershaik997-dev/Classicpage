@@ -26,7 +26,7 @@ receipts as "(included)". No GSTIN, address or registration detail is assumed; t
 
 | Path | Purpose |
 |---|---|
-| `test-worker.js` | Worker entry (injects the Titan SMTP socket) |
+| `worker.js` | Worker entry: serves the bundled pages, injects the Titan SMTP socket |
 | `app.js` | Router: host/origin/content-type checks, size limits, rate limits, cron |
 | `lib/payments.js` | Bill read, order creation with lock + reconciliation, payment verification, Razorpay webhook, scheduled reconciliation |
 | `lib/admin.js` | Owner CRM API (Supabase Auth bearer token + `restaurant.staff` owner role) |

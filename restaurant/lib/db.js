@@ -8,7 +8,8 @@ export async function rpc(env, fn, args = {}) {
     method: 'POST',
     headers: {
       apikey: env.RESTAURANT_TEST_DB_SECRET,
-      Authorization: 'Bearer ' + env.RESTAURANT_TEST_DB_SECRET,
+      // New-style sb_secret_ keys go in apikey only; a legacy JWT key is also sent as the bearer.
+      ...(String(env.RESTAURANT_TEST_DB_SECRET).startsWith('eyJ') ? { Authorization: 'Bearer ' + env.RESTAURANT_TEST_DB_SECRET } : {}),
       'Content-Type': 'application/json',
       Accept: 'application/json'
     },
@@ -24,6 +25,7 @@ export async function rpc(env, fn, args = {}) {
       fail('validation_failed', 400);
     }
     if (response.status === 409) fail('validation_failed', 409);
+    console.error('restaurant: database call failed', fn, response.status);
     fail('service_unavailable', 503);
   }
   const text = await response.text();
