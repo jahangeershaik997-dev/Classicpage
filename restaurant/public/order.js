@@ -1,4 +1,4 @@
-// Customer order page: pick bowls, enter details, then pay on the bill page (/restaurant#<token>?pay).
+// Customer order page: pick bowls, enter details, then pay on the bill page (/teahut?pay#<token>).
 // Prices and the discount shown here are a preview only; the database computes the real bill.
 const el = id => document.getElementById(id);
 const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((n || 0) / 100);
@@ -73,7 +73,7 @@ el('form').onsubmit = async e => {
   try {
     const lines = [...qty].filter(([, q]) => q > 0).map(([sku, q]) => ({ sku, qty: q }));
     const r = await post('order', { lines, name, phone, email });
-    location.href = '/restaurant?pay#' + r.token;
+    location.href = '/teahut?pay#' + r.token;
   } catch (err) { busy = false; preview(); message(err.message, 'bad'); }
 };
 

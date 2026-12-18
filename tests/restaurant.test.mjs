@@ -305,7 +305,7 @@ t('owner CRM: menu, taxes, discounts, settings, bills, search/filter, report, CS
   const cat = await h.adminCall('catalog');
   assert.equal(cat.items.find(i => i.sku === 'kheer').price_paise, 9500); assert.equal(cat.settings.bill_validity_minutes, 60);
   const issued = await h.issue([{ item_id: 1, qty: 1 }], { table_label: '=HYPERLINK("x")' });
-  assert.match(issued.link, /^https:\/\/restaurant-test\.classicpage\.in\/restaurant#[0-9a-f-]{36}$/);
+  assert.match(issued.link, /^https:\/\/restaurant-test\.classicpage\.in\/teahut#[0-9a-f-]{36}$/);
   const o = await h.customer('razorpay/create-order', issued.token);
   await h.checkoutCallback(issued.token, h.rz.pay(o.order));
   await h.issue();

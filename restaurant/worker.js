@@ -6,7 +6,7 @@ import { sendMail } from './lib/smtp.js';
 import { FILES, HEADERS } from './generated-assets.js';
 
 const app = createApp({ sendMail: (env, message) => sendMail(env, connect, message) });
-const ALIASES = { '/': '/order.html', '/order': '/order.html', '/restaurant': '/restaurant.html', '/restaurant/': '/restaurant.html', '/admin': '/admin.html', '/admin/': '/admin.html' };
+const ALIASES = { '/': '/order.html', '/order': '/order.html', '/teahut': '/restaurant.html', '/teahut/': '/restaurant.html', '/restaurant': '/restaurant.html', '/restaurant/': '/restaurant.html', '/admin': '/admin.html', '/admin/': '/admin.html' };
 
 export default {
   async fetch(request, env, ctx) {

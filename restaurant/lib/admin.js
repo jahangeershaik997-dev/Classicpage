@@ -71,7 +71,7 @@ export async function admin(env, request, url, data, deps) {
         lines: body.lines.map(l => ({ item_id: int(l?.item_id, 1, 2 ** 31), qty: int(l?.qty, 1, 99) })),
         discount_id: optInt(body.discount_id, 1, 2 ** 31), valid_minutes: optInt(body.valid_minutes, 5, 10080),
         table_label: str(body.table_label, 40), note: str(body.note, 200) } });
-      return reply({ ...issued, link: url.origin + '/restaurant#' + issued.token }, 201);
+      return reply({ ...issued, link: url.origin + '/teahut#' + issued.token }, 201);
     }
     case 'GET bills': {
       const f = filters(url.searchParams);
@@ -87,7 +87,7 @@ export async function admin(env, request, url, data, deps) {
     case 'POST bill/reissue': {
       check(UUID.test(body.id || ''), 'validation_failed');
       const issued = await rpc(env, 'rt_admin_reissue_link', { ...a, p_bill: body.id, p_valid_minutes: optInt(body.valid_minutes, 5, 10080) });
-      return reply({ ...issued, link: url.origin + '/restaurant#' + issued.token });
+      return reply({ ...issued, link: url.origin + '/teahut#' + issued.token });
     }
     case 'POST bill/resolve': check(UUID.test(body.id || ''), 'validation_failed');
       return reply(await rpc(env, 'rt_admin_resolve_attention', { ...a, p_bill: body.id, p_note: str(body.note, 200) }));

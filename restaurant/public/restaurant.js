@@ -1,4 +1,4 @@
-// Customer checkout for a private restaurant bill link (/restaurant#<token>). Test or live, as the Worker reports.
+// Customer checkout for a private restaurant bill link (/teahut#<token>; /restaurant#<token> still works). Test or live, as the Worker reports.
 const el = id => document.getElementById(id);
 const pay = el('pay'), refresh = el('refresh');
 let LABEL = 'TEST — NO REAL PAYMENT', live = false;
