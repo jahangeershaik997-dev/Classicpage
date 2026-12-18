@@ -118,7 +118,7 @@ async function loadBills() {
   const p = filterQuery(); p.set('limit', PAGE); p.set('offset', offset);
   const r = await api('bills?' + p);
   $('count').textContent = `${r.total} bill(s)`;
-  $('billRows').innerHTML = r.rows.map(b => `<tr><td>${esc(b.number)}${b.serial_no ? ' · <b>' + esc(b.serial_no) + '</b>' : ''}${b.customer_name ? '<div class="small">' + esc(b.customer_name) + (b.customer_phone ? ' · ' + esc(b.customer_phone) : '') + '</div>' : ''}${b.table_label ? '<div class="muted small">' + esc(b.table_label) + '</div>' : ''}${b.needs_attention ? '<div class="warn small">⚠ ' + esc(b.needs_attention) + '</div>' : ''}</td>
+  $('billRows').innerHTML = r.rows.map(b => `<tr><td>${esc(b.number)}${b.coupons?.length ? '<div class="small">Coupons <b>' + esc(b.coupons.join(', ')) + '</b></div>' : ''}${b.customer_name ? '<div class="small">' + esc(b.customer_name) + (b.customer_phone ? ' · ' + esc(b.customer_phone) : '') + '</div>' : ''}${b.table_label ? '<div class="muted small">' + esc(b.table_label) + '</div>' : ''}${b.needs_attention ? '<div class="warn small">⚠ ' + esc(b.needs_attention) + '</div>' : ''}</td>
     <td><span class="chip ${esc(b.status)}">${esc(b.status.replace('_', ' '))}</span></td><td>${when(b.created_at)}</td><td>${money(b.amount_paise)}</td>
     <td>${b.refunded_paise ? money(b.refunded_paise) : '—'}</td><td class="small">${Object.entries(b.notifications || {}).map(([k, v]) => `<span class="chip ${esc(k)}">${esc(k)} ${v}</span>`).join(' ') || '—'}</td>
     <td><button class="ghost small" data-bill="${b.id}" type="button">Open</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No bills match.</td></tr>';

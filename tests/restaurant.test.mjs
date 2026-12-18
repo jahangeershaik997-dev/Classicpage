@@ -405,9 +405,25 @@ t('online order: customer places an order, pays, gets serial A1 and an email; ow
   const r = await h.checkoutCallback(o.token, h.rz.pay(order.order));
   assert.equal(r.state, 'paid');
   const view = await h.customer('restaurant/bill', o.token);
-  assert.equal(view.serial_no, 'A1'); assert.equal(view.customer_name, 'Ravi Kumar'); assert.equal(view.customer_email, undefined);
+  assert.deepEqual(view.coupons, ['A1', 'A2', 'A3']); assert.equal(view.customer_name, 'Ravi Kumar'); assert.equal(view.customer_email, undefined);
   await h.settle();
   assert.deepEqual(h.sent.mail.map(m => m.to).sort(), ['owner@example.org', 'ravi@example.org']);
   const listed = await h.adminCall('bills');
-  assert.equal(listed.rows[0].serial_no, 'A1'); assert.equal(listed.rows[0].customer_name, 'Ravi Kumar');
+  assert.deepEqual(listed.rows[0].coupons, ['A1', 'A2', 'A3']); assert.equal(listed.rows[0].customer_name, 'Ravi Kumar');
+});
+
+t('coupons: one per bowl inside the offer dates, none outside them', async () => {
+  const h = await setup();
+  const payBowls = async n => {
+    const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'paneer-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org' } });
+    const order = await h.customer('razorpay/create-order', o.token);
+    await h.checkoutCallback(o.token, h.rz.pay(order.order));
+    return (await h.customer('restaurant/bill', o.token)).coupons;
+  };
+  await sql(`update restaurant.settings set coupon_from = (now() at time zone 'Asia/Kolkata')::date + 1, coupon_to = null`);
+  assert.deepEqual(await payBowls(2), []);
+  await sql(`update restaurant.settings set coupon_from = (now() at time zone 'Asia/Kolkata')::date - 1, coupon_to = (now() at time zone 'Asia/Kolkata')::date`);
+  assert.deepEqual(await payBowls(1), ['A1']);
+  assert.deepEqual(await payBowls(5), ['A2', 'A3', 'A4', 'A5', 'A6']);
+  await sql(`update restaurant.settings set coupon_from = null, coupon_to = null`);
 });

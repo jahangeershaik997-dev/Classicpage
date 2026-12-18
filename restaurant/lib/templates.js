@@ -21,7 +21,7 @@ function lines(n) {
   if (r.address) out.push(r.address);
   if (r.gstin) out.push('GSTIN ' + r.gstin);
   out.push('', `${TITLES[n.kind]?.[n.role] || 'Bill update'} · Bill ${b.number}`);
-  if (b.serial_no) out.push('Order serial ' + b.serial_no);
+  if (b.coupons?.length) out.push((b.coupons.length > 1 ? 'Coupons ' : 'Coupon ') + b.coupons.join(', '));
   if (b.customer_name) out.push('Customer ' + b.customer_name);
   out.push('Issued ' + ist(b.created_at), '');
   for (const i of b.items || []) out.push(`${i.qty} × ${i.name} @ ${money(i.unit)} = ${money(i.amount)}`);
@@ -53,7 +53,7 @@ export function receiptHtml(n) {
 <tr><td style="text-align:center;color:#edce90;letter-spacing:4px;font-family:Georgia,serif">${esc(r.restaurant_name || r.name || 'RESTAURANT')}</td></tr>
 ${n.live ? '' : `<tr><td style="text-align:center;padding:8px;background:#3a2a12;color:#ffd98a;font-weight:bold;border-radius:6px;margin:12px 0">${TEST_LABEL}</td></tr>`}
 <tr><td style="padding-top:14px"><h1 style="font-family:Georgia,serif;font-weight:normal;margin:0 0 4px">${esc(TITLES[n.kind]?.[n.role] || 'Bill update')}</h1>
-<div style="color:#ecd09a;font-size:13px">Bill ${esc(b.number)} · ${esc(ist(b.created_at))}</div>${b.serial_no ? `<div style="margin-top:10px;font-size:18px;color:#f7d692">Order serial <b>${esc(b.serial_no)}</b></div>` : ''}${b.customer_name ? `<div style="color:#bcb6ab;font-size:13px">Customer ${esc(b.customer_name)}</div>` : ''}</td></tr>
+<div style="color:#ecd09a;font-size:13px">Bill ${esc(b.number)} · ${esc(ist(b.created_at))}</div>${b.coupons?.length ? `<div style="margin-top:10px;font-size:18px;color:#f7d692">${b.coupons.length > 1 ? 'Coupons' : 'Coupon'} <b>${esc(b.coupons.join(', '))}</b></div>` : ''}${b.customer_name ? `<div style="color:#bcb6ab;font-size:13px">Customer ${esc(b.customer_name)}</div>` : ''}</td></tr>
 <tr><td><table width="100%" style="margin-top:16px;border-collapse:collapse;font-size:14px">${items}</table>
 <table width="100%" style="margin-top:12px;font-size:14px">${row('Subtotal', money(b.subtotal))}${b.discount ? row('Discount' + (b.discount_name ? ' (' + b.discount_name + ')' : ''), '-' + money(b.discount)) : ''}${taxes}${row('Total', money(b.amount_paise), true)}${b.payment ? row(n.live ? 'Payment' : 'Test payment', b.payment) : ''}${extra}</table></td></tr>
 <tr><td style="padding-top:16px;font-size:12px;color:#9a948a">${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}<br>${esc([r.support_email, r.phone].filter(Boolean).join(' · '))}<br>${esc(r.footer || '')}${n.live ? '' : `<br><strong style="color:#ffd98a">${TEST_LABEL}</strong>`}</td></tr>

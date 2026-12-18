@@ -42,7 +42,7 @@ function show(b) {
   el('brandSub').textContent = [r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · ');
   el('number').textContent = 'Bill ' + b.number;
   el('issued').textContent = when(b.created_at);
-  el('serial').textContent = b.serial_no ? 'Order serial ' + b.serial_no : '';
+  el('serial').textContent = b.coupons?.length ? (b.coupons.length === 1 ? 'Coupon ' : b.coupons.length + ' coupons: ') + b.coupons.join(', ') : '';
   const body = document.querySelector('tbody');
   body.replaceChildren();
   for (const item of b.items || []) {
@@ -105,7 +105,7 @@ function receiptHtml(b) {
 <body style="font-family:Arial,sans-serif;max-width:520px;margin:24px auto;color:#111">
 ${LABEL ? `<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p>` : ''}
 <h2 style="margin:0">${esc(r.name || 'Tea Hut by Classic Page')}</h2><p>${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}</p>
-<p>Bill ${esc(b.number)}${b.serial_no ? '<br>Order serial <b>' + esc(b.serial_no) + '</b>' : ''}${b.customer_name ? '<br>Customer ' + esc(b.customer_name) : ''}<br>Issued ${esc(when(b.created_at))}<br>Paid ${esc(when(b.paid_at))}<br>${live ? 'Payment' : 'Test payment'} ${esc(b.payment)}</p>
+<p>Bill ${esc(b.number)}${b.coupons?.length ? '<br>Coupon' + (b.coupons.length > 1 ? 's' : '') + ' <b>' + esc(b.coupons.join(', ')) + '</b>' : ''}${b.customer_name ? '<br>Customer ' + esc(b.customer_name) : ''}<br>Issued ${esc(when(b.created_at))}<br>Paid ${esc(when(b.paid_at))}<br>${live ? 'Payment' : 'Test payment'} ${esc(b.payment)}</p>
 <table style="width:100%;border-collapse:collapse">${(b.items || []).map(i => line(i.qty + ' × ' + i.name + ' @ ' + money(i.unit), money(i.amount))).join('')}
 ${line('Subtotal', money(b.subtotal))}${b.discount ? line('Discount' + (b.discount_name ? ' · ' + b.discount_name : ''), '-' + money(b.discount)) : ''}
 ${(b.tax_lines || []).map(t => line(`${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''}`, money(t.amount))).join('')}
