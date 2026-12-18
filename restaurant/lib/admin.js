@@ -50,16 +50,28 @@ export async function admin(env, request, url, data, deps) {
     case 'POST offer': {
       const d = /^\d{4}-\d{2}-\d{2}$/;
       const p = { id: optInt(body.id, 1, 2 ** 53), title: str(body.title, 120), starts_on: str(body.starts_on, 10, d), ends_on: str(body.ends_on, 10, d),
-        prize: str(body.prize, 300), worth_paise: optInt(body.worth_paise, 0, 1000000000), details: str(body.details, 1000), active: bool(body.active) };
+        prize: str(body.prize, 300), steps: str(body.steps, 1500), worth_paise: optInt(body.worth_paise, 0, 1000000000), details: str(body.details, 1000), active: bool(body.active) };
       if (!p.title || !p.starts_on || !p.ends_on) throw new AppError('validation_failed', 400, 'Enter the offer name, start date and end date.');
       if (p.ends_on < p.starts_on) throw new AppError('validation_failed', 400, 'The end date must be on or after the start date.');
       return reply(await rpc(env, 'rt_admin_save_offer', { ...a, p }));
     }
+    case 'POST site/image': {
+      const img = cleanImage(body.image);
+      check(['logo', 'banner'].includes(body.kind), 'validation_failed');
+      return reply(await rpc(env, 'rt_admin_site_image', { ...a, p_kind: body.kind, p_image: img }));
+    }
+    case 'POST item/image': return reply(await rpc(env, 'rt_admin_item_image', { ...a, p_id: optInt(body.id, 1, 2 ** 53), p_image: cleanImage(body.image) }));
+    case 'POST item/sold-out': return reply(await rpc(env, 'rt_admin_item_sold_out', { ...a, p_id: optInt(body.id, 1, 2 ** 53), p_sold_out: bool(body.sold_out) === true }));
+    case 'GET coupons.csv': {
+      const rows = await rpc(env, 'rt_admin_coupon_export', a) || [];
+      const head = ['Coupon', 'Offer', 'Bill', 'Customer', 'Phone', 'Email', 'Bill amount INR', 'Paid (UTC)', 'Coupon given (UTC)'];
+      const csv = [head, ...rows.map(r => [r.code, r.offer, r.bill, r.customer, r.phone, r.email, rupees(r.amount_paise), r.paid_at, r.issued_at])]
+        .map(r => r.map(cell).join(',')).join('\r\n');
+      return new Response('\ufeff' + csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
+        'Content-Disposition': 'attachment; filename="coupons.csv"', 'X-Content-Type-Options': 'nosniff' } });
+    }
     case 'POST offer/image': {
-      const img = body.image === '' || body.image === null ? '' : String(body.image || '');
-      if (img && !(img.length <= 800000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img)))
-        throw new AppError('validation_failed', 400, 'Please choose a JPG, PNG or WebP picture.');
-      return reply(await rpc(env, 'rt_admin_offer_image', { ...a, p_id: optInt(body.id, 1, 2 ** 53), p_image: img }));
+      return reply(await rpc(env, 'rt_admin_offer_image', { ...a, p_id: optInt(body.id, 1, 2 ** 53), p_image: cleanImage(body.image) }));
     }
     case 'POST offer/delete': return reply(await rpc(env, 'rt_admin_delete_offer', { ...a, p_id: optInt(body.id, 1, 2 ** 53) }));
     case 'GET coupons': return reply(await rpc(env, 'rt_admin_coupon_series', a));
@@ -69,6 +81,17 @@ export async function admin(env, request, url, data, deps) {
       gstin: str(body.gstin, 15, /^[0-9]{2}[A-Za-z0-9]{13}$/), prices_include_tax: bool(body.prices_include_tax), bill_validity_minutes: optInt(body.bill_validity_minutes, 5, 10080),
       receipt_footer: str(body.receipt_footer, 400), about_text: str(body.about_text, 1000), opening_hours: str(body.opening_hours, 200),
       hero_title: str(body.hero_title, 120), hero_text: str(body.hero_text, 300), order_title: str(body.order_title, 120), order_text: str(body.order_text, 300), offer_line: str(body.offer_line, 200),
+      brand_name: str(body.brand_name, 60), brand_tagline: str(body.brand_tagline, 80),
+      theme_accent: str(body.theme_accent, 7, /^#[0-9a-fA-F]{6}$/), theme_bg: str(body.theme_bg, 7, /^#[0-9a-fA-F]{6}$/),
+      order_button_text: str(body.order_button_text, 60), discount_text: str(body.discount_text, 160), how_it_works: str(body.how_it_works, 1500),
+      shop_open: bool(body.shop_open), closed_message: str(body.closed_message, 200),
+      min_order_paise: optInt(body.min_order_paise, 0, 100000000), max_items: optInt(body.max_items, 1, 50),
+      coupon_min_bill_paise: optInt(body.coupon_min_bill_paise, 0, 100000000),
+      whatsapp_number: str(String(body.whatsapp_number || '').replace(/\D/g, ''), 15, /^[1-9][0-9]{9,14}$/),
+      instagram_url: str(body.instagram_url, 300, URL_RE), facebook_url: str(body.facebook_url, 300, URL_RE), maps_url: str(body.maps_url, 300, URL_RE),
+      announcement: str(body.announcement, 200),
+      terms_text: str(body.terms_text, 20000), privacy_text: str(body.privacy_text, 20000), refund_text: str(body.refund_text, 20000), shipping_text: str(body.shipping_text, 20000),
+      daily_summary: bool(body.daily_summary),
       offer_title: str(body.offer_title, 120), coupon_prefix: str(body.coupon_prefix, 3, /^[A-Za-z]{1,3}$/),
       coupon_limit: optInt(body.coupon_limit, 1, 1000000), coupon_from: str(body.coupon_from, 10, /^\d{4}-\d{2}-\d{2}$/), coupon_to: str(body.coupon_to, 10, /^\d{4}-\d{2}-\d{2}$/) } }));
     case 'POST category': return reply(await rpc(env, 'rt_admin_save_category', { ...a, p: {
@@ -143,4 +166,12 @@ export async function admin(env, request, url, data, deps) {
     }
     default: fail(get ? 'not_found' : 'method_not_allowed', get ? 404 : 405);
   }
+}
+
+const URL_RE = /^https:\/\/[^\s<>"]{3,300}$/;
+function cleanImage(v) {
+  const img = v === '' || v === null || v === undefined ? '' : String(v);
+  if (img && !(img.length <= 800000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img)))
+    throw new AppError('validation_failed', 400, 'Please choose a JPG, PNG or WebP picture.');
+  return img;
 }

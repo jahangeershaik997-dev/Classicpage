@@ -81,7 +81,7 @@
 
  <section data-panel="menu" class="panel" hidden>
   <h2>Menu</h2>
-  <div class="scroll"><table><thead><tr><th>Item</th><th>Category</th><th>Price</th><th>Active</th><th></th></tr></thead><tbody id="menuRows"></tbody></table></div>
+  <div class="scroll"><table><thead><tr><th>Photo</th><th>Item</th><th>Category</th><th>Price</th><th>Active</th><th>Today</th><th></th></tr></thead><tbody id="menuRows"></tbody></table></div>
   <h2>Add or edit item</h2>
   <form id="itemForm" class="grid"><input type="hidden" name="id">
    <label>Category<select name="category_id" required></select></label>
@@ -90,6 +90,8 @@
    <label>Price (INR)<input name="price" type="number" step="0.01" min="0.01" required></label>
    <label>Description<input name="description" maxlength="200"></label>
    <label>Active<select name="active"><option value="true">Yes</option><option value="false">No</option></select></label>
+   <label>Photo (optional)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+   <label class="small"><span><input name="remove_photo" type="checkbox" value="1"> Remove current photo</span></label>
    <button type="submit">Save item</button>
   </form>
   <h2>Categories</h2>
@@ -129,29 +131,70 @@
 
 
  <section data-panel="settings" class="panel" hidden>
-  <h2>Restaurant details</h2>
-  <p class="muted small">Shown on bills and receipts. Enter only genuine, verified details. Leave GSTIN empty unless registered.</p>
-  <form id="settingsForm" class="grid">
-   <label>Restaurant name<input name="restaurant_name" maxlength="120"></label>
-   <label>Legal name<input name="legal_name" maxlength="160"></label>
-   <label>Address<input name="address" maxlength="400"></label>
-   <label>Phone<input name="phone" maxlength="20"></label>
-   <label>Support email<input name="support_email" type="email" maxlength="160"></label>
-   <label>GSTIN<input name="gstin" maxlength="15"></label>
-   <label>Prices include tax<select name="prices_include_tax"><option value="true">Yes</option><option value="false">No</option></select></label>
-   <label>Default link validity (minutes)<input name="bill_validity_minutes" type="number" min="5" max="10080"></label>
-   <label>Receipt footer<input name="receipt_footer" maxlength="400"></label>
-   <label>Opening hours (homepage)<input name="opening_hours" maxlength="200" placeholder="e.g. Mon–Sat 11:00–22:00"></label>
-   <label>Coupon series letter<input name="coupon_prefix" maxlength="3" pattern="[A-Za-z]{1,3}" placeholder="A"></label>
-   <label>Coupons in this series<input name="coupon_limit" type="number" min="1" max="1000000" placeholder="10000"></label>
-   <p id="seriesInfo" class="muted small"></p>
+  <h2>Restaurant &amp; website</h2>
+  <p class="muted small">Everything here shows on your customer website and receipts. Change anything and tap <strong>Save all</strong> at the bottom. Empty boxes keep the default wording.</p>
+  <form id="settingsForm">
+  <details open><summary>Shop status &amp; announcement</summary><div class="grid">
+   <label>Taking online orders?<select name="shop_open"><option value="true">Yes, shop open</option><option value="false">No, pause orders</option></select></label>
+   <label>Message when paused<input name="closed_message" maxlength="200" placeholder="Closed today, back tomorrow"></label>
+   <label>Announcement bar (top of site)<input name="announcement" maxlength="200" placeholder="e.g. Free delivery today in Kukatpally"></label>
+  </div></details>
+  <details><summary>Brand, logo, banner &amp; colours</summary><div class="grid">
+   <label>Brand name (top of site)<input name="brand_name" maxlength="60" placeholder="TEA HUT"></label>
+   <label>Tagline under brand<input name="brand_tagline" maxlength="80" placeholder="by Classic Page"></label>
+   <label>Accent colour<input name="theme_accent" maxlength="7" pattern="#[0-9a-fA-F]{6}" placeholder="#f0d08c (gold)"></label>
+   <label>Background colour<input name="theme_bg" maxlength="7" pattern="#[0-9a-fA-F]{6}" placeholder="#090a0c (dark)"></label>
+   <label>Logo picture<input id="logoFile" type="file" accept="image/jpeg,image/png,image/webp"><span class="small"><img id="logoNow" alt="" hidden style="max-height:40px"> <button type="button" class="ghost small" id="logoRemove" hidden>Remove logo</button></span></label>
+   <label>Homepage banner photo<input id="bannerFile" type="file" accept="image/jpeg,image/png,image/webp"><span class="small"><img id="bannerNow" alt="" hidden style="max-height:40px"> <button type="button" class="ghost small" id="bannerRemove" hidden>Remove banner</button></span></label>
+  </div><p class="muted small">Colours: type a colour code like #c0392b (red) or #1e8449 (green). Pictures upload as soon as you pick them.</p></details>
+  <details><summary>Page headings &amp; wording</summary><div class="grid">
    <label>Homepage heading<input name="hero_title" maxlength="120" placeholder="Fresh rice bowls, made to order"></label>
    <label>Homepage line under heading<input name="hero_text" maxlength="300" placeholder="Chicken, Paneer and Veg Rice Bowls at ₹450 each."></label>
    <label>Order page heading<input name="order_title" maxlength="120" placeholder="Order rice bowls"></label>
    <label>Order page line<input name="order_text" maxlength="300" placeholder="Freshly made bowls, ₹450 each."></label>
+   <label>Discount line<input name="discount_text" maxlength="160" placeholder="Order 3 or more and get 10% off the whole bill."></label>
+   <label>Order button (before choosing)<input name="order_button_text" maxlength="60" placeholder="Choose your bowls"></label>
    <label>Offer box line<input name="offer_line" maxlength="200" placeholder="1 coupon with every bowl · 10% off the whole bill on 3 or more bowls · prices include tax"></label>
+   <label>"How it works" on offer pages (one step per line)<textarea name="how_it_works" maxlength="1500" rows="4" placeholder="Order online during the offer dates.&#10;Bills of ₹450 or more get 1 coupon for every item."></textarea></label>
    <label>About us (homepage)<textarea name="about_text" maxlength="1000" rows="4"></textarea></label>
-   <button type="submit">Save details</button>
+  </div><p class="muted small">The actual discount (10%, 3 or more) is set in the <strong>Taxes &amp; discounts</strong> tab. Change the discount line here to match it.</p></details>
+  <details><summary>Orders &amp; coupons rules</summary><div class="grid">
+   <label>Minimum order (₹, 0 = none)<input name="min_order_rupees" type="number" min="0" step="1"></label>
+   <label>Most items in one order<input name="max_items" type="number" min="1" max="50"></label>
+   <label>Coupon minimum bill (₹)<input name="coupon_min_rupees" type="number" min="0" step="1"></label>
+   <label>Coupon series letter<input name="coupon_prefix" maxlength="3" pattern="[A-Za-z]{1,3}" placeholder="A"></label>
+   <label>Coupons in this series<input name="coupon_limit" type="number" min="1" max="1000000" placeholder="10000"></label>
+   <p id="seriesInfo" class="muted small"></p>
+   <p><button type="button" class="ghost" id="couponCsv">Download coupon list (spreadsheet)</button></p>
+  </div></details>
+  <details><summary>Contact, WhatsApp &amp; social</summary><div class="grid">
+   <label>Address<input name="address" maxlength="400"></label>
+   <label>Phone<input name="phone" maxlength="20" placeholder="+91 98765 43210"></label>
+   <label>Support email<input name="support_email" type="email" maxlength="160"></label>
+   <label>Opening hours<input name="opening_hours" maxlength="200" placeholder="e.g. Mon–Sun 11:00–22:00"></label>
+   <label>WhatsApp number (with 91)<input name="whatsapp_number" maxlength="15" placeholder="919876543210"></label>
+   <label>Instagram link<input name="instagram_url" maxlength="300" placeholder="https://instagram.com/..."></label>
+   <label>Facebook link<input name="facebook_url" maxlength="300" placeholder="https://facebook.com/..."></label>
+   <label>Google Maps / reviews link<input name="maps_url" maxlength="300" placeholder="https://maps.app.goo.gl/..."></label>
+  </div></details>
+  <details><summary>Bills, receipts &amp; tax</summary><div class="grid">
+   <label>Restaurant name (receipts)<input name="restaurant_name" maxlength="120"></label>
+   <label>Legal name<input name="legal_name" maxlength="160"></label>
+   <label>GSTIN (only if registered)<input name="gstin" maxlength="15"></label>
+   <label>Prices include tax<select name="prices_include_tax"><option value="true">Yes</option><option value="false">No</option></select></label>
+   <label>Default link validity (minutes)<input name="bill_validity_minutes" type="number" min="5" max="10080"></label>
+   <label>Receipt footer<input name="receipt_footer" maxlength="400"></label>
+  </div></details>
+  <details><summary>Policy pages (Terms, Privacy, Refund, Delivery)</summary><div class="grid wide2">
+   <label>Terms &amp; conditions<textarea name="terms_text" maxlength="20000" rows="6"></textarea></label>
+   <label>Privacy policy<textarea name="privacy_text" maxlength="20000" rows="6"></textarea></label>
+   <label>Refund &amp; cancellation policy<textarea name="refund_text" maxlength="20000" rows="6"></textarea></label>
+   <label>Shipping / delivery policy<textarea name="shipping_text" maxlength="20000" rows="6"></textarea></label>
+  </div><p class="muted small">Filled pages get a link at the bottom of the website (classicpage.in/teahut/terms, /privacy, /refund, /shipping). Razorpay asks for these.</p></details>
+  <details><summary>Daily sales email</summary><div class="grid">
+   <label>Email me a sales summary every night (after 9:30 PM)<select name="daily_summary"><option value="false">No</option><option value="true">Yes</option></select></label>
+  </div></details>
+   <p><button type="submit">Save all</button></p>
   </form>
   <div id="offersBox">
   <h2 style="margin-top:2rem">Festival offers</h2>
@@ -169,6 +212,7 @@
    <label>Picture (optional)<input name="picture" type="file" accept="image/jpeg,image/png,image/webp"></label>
    <label class="small"><span><input name="remove_picture" type="checkbox" value="1"> Remove current picture</span></label>
    <img id="offerPreview" alt="" hidden style="max-width:220px;border-radius:10px">
+   <label>How it works for this offer (one step per line, optional)<textarea name="steps" maxlength="1500" rows="3"></textarea></label>
    <label>More details (optional)<textarea name="details" maxlength="1000" rows="3" placeholder="Anything else customers should know"></textarea></label>
    <button type="submit">Save offer</button>
    <button type="button" class="ghost" id="offerNew">Clear form</button>

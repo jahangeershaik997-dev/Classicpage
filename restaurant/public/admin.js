@@ -79,12 +79,15 @@ async function loadCatalog() {
     catalog.discounts.filter(d => d.active).map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
   $('cart').oninput = $('discount').onchange = preview; preview();
   // menu
-  $('menuRows').innerHTML = catalog.items.map(i => `<tr><td>${esc(i.name)}<div class="muted small">${esc(i.sku)}</div></td><td>${esc(cats[i.category_id]?.name)}</td><td>${money(i.price_paise)}</td><td>${i.active ? 'Yes' : 'No'}</td><td><button class="ghost small" data-edit-item="${i.id}" type="button">Edit</button></td></tr>`).join('');
+  $('menuRows').innerHTML = catalog.items.map(i => `<tr><td>${i.image_url ? `<img src="${esc(i.image_url)}" alt="" style="width:48px;border-radius:6px">` : '—'}</td><td>${esc(i.name)}<div class="muted small">${esc(i.sku)}</div></td><td>${esc(cats[i.category_id]?.name)}</td><td>${money(i.price_paise)}</td><td>${i.active ? 'Yes' : 'No'}</td><td><button class="ghost small" data-sold-out="${i.id}" data-to="${!i.sold_out}" type="button">${i.sold_out ? 'Sold out · make available' : 'Available · mark sold out'}</button></td><td><button class="ghost small" data-edit-item="${i.id}" type="button">Edit</button></td></tr>`).join('');
   $('itemForm').category_id.innerHTML = catalog.categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   $('catList').innerHTML = catalog.categories.map(c => `<button class="ghost small" data-edit-cat="${c.id}" type="button">${esc(c.name)} · ${c.kind}${c.active ? '' : ' (off)'}</button>`).join(' ');
   $('taxList').innerHTML = catalog.taxes.map(t => `<button class="ghost small" data-edit-tax="${t.id}" type="button">${esc(t.code)} ${(t.rate_bp / 100).toFixed(2)}%${t.active ? '' : ' (off)'}</button>`).join(' ') || '<p class="muted">No tax configured.</p>';
   $('discList').innerHTML = catalog.discounts.map(d => `<button class="ghost small" data-edit-disc="${d.id}" type="button">${esc(d.name)}${d.auto_apply ? ' · auto' : ''}${d.active ? '' : ' (off)'}</button>`).join(' ');
-  fill($('settingsForm'), { ...catalog.settings, prices_include_tax: String(catalog.settings.prices_include_tax) });
+  const st = catalog.settings;
+  fill($('settingsForm'), { ...st, prices_include_tax: String(st.prices_include_tax), shop_open: String(st.shop_open), daily_summary: String(st.daily_summary),
+    min_order_rupees: st.min_order_paise / 100, coupon_min_rupees: st.coupon_min_bill_paise / 100 });
+  for (const k of ['logo', 'banner']) { const u = st[k + '_url']; $(k + 'Now').hidden = $(k + 'Remove').hidden = !u; if (u) $(k + 'Now').src = u; }
   try {
     const c = await api('coupons');
     const cur = c.current, left = Math.max(0, cur.limit - cur.issued);
@@ -266,6 +269,7 @@ function wire() {
       else if (d.editCat) { const c = catalog.categories.find(x => String(x.id) === d.editCat); fill($('catForm'), { ...c, active: String(c.active) }); }
       else if (d.editTax) { const x = catalog.taxes.find(y => String(y.id) === d.editTax); fill($('taxForm'), { ...x, active: String(x.active) }); $('taxForm').code.readOnly = true; }
       else if (d.editDisc) { const x = catalog.discounts.find(y => String(y.id) === d.editDisc); fill($('discForm'), { ...x, active: String(x.active), auto_apply: String(x.auto_apply) }); }
+      else if (d.soldOut) { await api('item/sold-out', { id: Number(d.soldOut), sold_out: d.to === 'true' }); note(d.to === 'true' ? 'Marked sold out.' : 'Available again.'); await loadCatalog(); }
       else if (d.editOffer) { const o = offers.find(x => String(x.id) === d.editOffer);
         fill($('offerForm'), { ...o, worth: o.worth_paise != null ? o.worth_paise / 100 : '', active: String(o.active) });
         $('offerFormTitle').textContent = 'Edit offer: ' + o.title;
@@ -276,9 +280,12 @@ function wire() {
       else if (d.revokeConsent) { await api('consent', { action: 'revoke', recipient: d.revokeConsent }); loadConsents(); }
     } catch (e) { note(e.message, true); }
   });
-  $('itemForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
-    save('item', { id: num(f.id), category_id: num(f.category_id), sku: f.sku, name: f.name, description: f.description,
-      price_paise: Math.round(Number(f.price) * 100), active: f.active }).then(() => { ev.target.reset(); ev.target.sku.readOnly = false; }); };
+  $('itemForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
+    try { const file = ev.target.photo.files[0]; const pic = file ? await shrink(file) : null;
+      const r = await api('item', { id: num(f.id), category_id: num(f.category_id), sku: f.sku, name: f.name, description: f.description,
+        price_paise: Math.round(Number(f.price) * 100), active: f.active });
+      if (pic || f.remove_photo) await api('item/image', { id: r.id, image: pic || '' });
+      note('Item saved.'); ev.target.reset(); ev.target.sku.readOnly = false; await loadCatalog(); } catch (e) { note(e.message, true); } };
   $('catForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target); save('category', { id: num(f.id), name: f.name, kind: f.kind, active: f.active }).then(() => ev.target.reset()); };
   $('taxForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
     save('tax', { id: num(f.id), code: f.code, name: f.name, rate_bp: num(f.rate_bp), active: f.active }).then(() => { ev.target.reset(); ev.target.code.readOnly = false; }); };
@@ -286,11 +293,25 @@ function wire() {
     save('discount', { id: num(f.id), name: f.name, kind: f.kind, value: num(f.value), min_quantity: num(f.min_quantity),
       min_subtotal_paise: num(f.min_subtotal_paise), auto_apply: f.auto_apply, active: f.active }).then(() => ev.target.reset()); };
   $('settingsForm').onsubmit = ev => { ev.preventDefault(); const f = formData(ev.target);
-    save('settings', { ...f, bill_validity_minutes: num(f.bill_validity_minutes), coupon_limit: num(f.coupon_limit) }, 'Restaurant details saved.'); };
+    const paise = v => v === '' || v == null ? null : Math.round(Number(v) * 100);
+    const { min_order_rupees, coupon_min_rupees, ...rest } = f;
+    save('settings', { ...rest, bill_validity_minutes: num(f.bill_validity_minutes), coupon_limit: num(f.coupon_limit), max_items: num(f.max_items),
+      min_order_paise: paise(min_order_rupees), coupon_min_bill_paise: paise(coupon_min_rupees) }, 'Saved. Your website is updated.'); };
+  for (const k of ['logo', 'banner']) {
+    $(k + 'File').onchange = async ev => { const file = ev.target.files[0]; if (!file) return;
+      try { note('Uploading ' + k + '…'); await api('site/image', { kind: k, image: await shrink(file) }); ev.target.value = ''; note(k === 'logo' ? 'Logo saved.' : 'Banner saved.'); await loadCatalog(); }
+      catch (e) { note(e.message, true); } };
+    $(k + 'Remove').onclick = async () => { if (!confirm('Remove the ' + k + '?')) return;
+      try { await api('site/image', { kind: k, image: '' }); note('Removed.'); await loadCatalog(); } catch (e) { note(e.message, true); } };
+  }
+  $('couponCsv').onclick = async () => {
+    try { const r = await api('coupons.csv', undefined, 'GET', true);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'coupons.csv';
+      document.body.append(a); a.click(); a.remove(); } catch (e) { note(e.message, true); } };
   $('offerNew').onclick = resetOffer;
   $('offerForm').onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target);
     try { const file = ev.target.picture.files[0]; const pic = file ? await shrink(file) : null;
-      const saved = await api('offer', { id: num(f.id), title: f.title, starts_on: f.starts_on, ends_on: f.ends_on, prize: f.prize, details: f.details,
+      const saved = await api('offer', { id: num(f.id), title: f.title, starts_on: f.starts_on, ends_on: f.ends_on, prize: f.prize, details: f.details, steps: f.steps,
         worth_paise: f.worth === '' ? null : Math.round(Number(f.worth) * 100), active: f.active });
       if (pic || f.remove_picture) await api('offer/image', { id: saved.id, image: pic || '' });
       note('Offer saved. It now shows on the customer website.'); resetOffer(); await loadOffers(); } catch (e) { note(e.message, true); } };

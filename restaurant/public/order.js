@@ -37,9 +37,15 @@ function preview() {
     dt.textContent = k; dd.textContent = v; if (cls) dt.className = dd.className = cls; dl.append(dt, dd);
   }
   const more = menu.discounts.length ? Math.max(0, Math.min(...menu.discounts.map(d => d.min_quantity)) - count) : 0;
-  el('offer').textContent = disc ? 'You get 10% off the whole bill.' : count && more ? `Add ${more} more for 10% off the whole bill.` : 'Order 3 or more and get 10% off the whole bill.';
-  el('submit').disabled = busy || count === 0;
-  el('submit').textContent = count ? 'Continue to pay ' + money(sub - disc) : 'Choose your bowls';
+  const R = menu.restaurant || {};
+  const d0 = menu.discounts.reduce((a, d) => !a || d.min_quantity < a.min_quantity ? d : a, null);
+  const what = d0 ? (d0.kind === 'percent' ? (d0.value / 100) + '% off the whole bill' : money(d0.value) + ' off') : '';
+  el('offer').textContent = !d0 ? '' : disc ? 'You get ' + what + '.' : count && more ? `Add ${more} more for ${what}.` : (R.discount_text || `Order ${d0.min_quantity} or more and get ${what}.`);
+  const max = R.max_items || 50, min = R.min_order_paise || 0;
+  const closed = R.shop_open === false;
+  el('submit').disabled = busy || count === 0 || closed || count > max || sub < min;
+  el('submit').textContent = closed ? (R.closed_message || 'Online orders are paused') : count > max ? `Max ${max} items per order` :
+    count && sub < min ? 'Minimum order ' + money(min) : count ? 'Continue to pay ' + money(sub - disc) : (R.order_button_text || 'Choose your items');
 }
 
 function render() {
@@ -47,7 +53,8 @@ function render() {
   for (const i of menu.items) {
     const row = document.createElement('div'); row.className = 'dish';
     const info = document.createElement('div');
-    const n = document.createElement('div'); n.className = 'dname'; n.textContent = i.name;
+    if (i.image_url) { const im = document.createElement('img'); im.src = i.image_url; im.alt = i.name; im.className = 'dishimg'; im.loading = 'lazy'; row.append(im); }
+    const n = document.createElement('div'); n.className = 'dname'; n.textContent = i.name + (i.sold_out ? ' · Sold out' : '');
     const p = document.createElement('div'); p.className = 'muted small'; p.textContent = (i.description ? i.description + ' · ' : '') + money(i.price_paise);
     info.append(n, p);
     const step = document.createElement('div'); step.className = 'stepper';
@@ -58,6 +65,7 @@ function render() {
     const set = v => { qty.set(i.sku, Math.max(0, Math.min(20, v))); out.textContent = qty.get(i.sku); preview(); };
     minus.onclick = () => set((qty.get(i.sku) || 0) - 1); plus.onclick = () => set((qty.get(i.sku) || 0) + 1);
     out.textContent = qty.get(i.sku) || 0;
+    if (i.sold_out) { minus.disabled = plus.disabled = true; row.classList.add('soldout'); }
     step.append(minus, out, plus); row.append(info, step); box.append(row);
   }
   preview();
@@ -84,6 +92,7 @@ el('form').onsubmit = async e => {
     if (cfg.mode === 'live') { document.querySelectorAll('.testonly').forEach(e => e.remove()); document.querySelectorAll('.liveonly').forEach(e => { e.hidden = false; }); }
     menu = await post('menu', {});
     showOffer(menu.restaurant, menu.offers || []); pageText(menu.restaurant || {}, 'order');
+    if (menu.restaurant?.shop_open === false) message(menu.restaurant.closed_message || 'Sorry, we are not taking online orders right now.', 'bad');
     render();
   } catch (err) { el('menu').replaceChildren(); message(err.message, 'bad'); }
 })();

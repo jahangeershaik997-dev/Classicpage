@@ -107,3 +107,17 @@ form input:focus{outline:2px solid #efd091;outline-offset:1px}
 #offerPage .button,#opMissing .button{display:flex;align-items:center;justify-content:center;text-decoration:none;max-width:320px;min-height:48px;margin:1rem auto 0}
 header a,header a:visited{color:inherit}
 main.orderpage>p.center a{color:#f0d08c}
+
+#siteNotice{background:#f0d08c;color:#1a1408;text-align:center;font-weight:700;padding:8px 12px;font-size:14px}
+#siteLogo{display:block;margin:0 auto 8px;max-height:72px;max-width:220px;object-fit:contain}
+#siteBanner{display:block;width:100%;max-height:360px;object-fit:cover;border-radius:14px;margin-bottom:14px}
+#waButton{position:fixed;right:16px;bottom:16px;background:#25d366;color:#fff;font-weight:700;padding:12px 16px;border-radius:999px;text-decoration:none;box-shadow:0 4px 16px rgba(0,0,0,.4);z-index:50}
+#siteFooter{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin:16px 0 70px;font-size:14px}
+#siteFooter a{color:#f0d08c}
+.dishimg{width:64px;height:64px;object-fit:cover;border-radius:10px;flex:none;margin-right:10px}
+.dish.soldout{opacity:.55}
+details{border:1px solid #51442c;border-radius:12px;padding:10px 14px;margin:10px 0}
+details>summary{cursor:pointer;font-weight:700;color:#f3dfb2}
+details>.grid{margin-top:12px}
+.grid.wide2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.dish .dishimg+div{flex:1}
