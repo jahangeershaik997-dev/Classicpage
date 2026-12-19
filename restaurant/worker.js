@@ -6,7 +6,7 @@ import { sendMail } from './lib/smtp.js';
 import { FILES, HEADERS } from './generated-assets.js';
 
 const app = createApp({ sendMail: (env, message) => sendMail(env, connect, message) });
-const ALIASES = { '/': '/home.html', '/order': '/order.html', '/offer': '/offer.html', '/teahut/terms': '/policy.html', '/teahut/privacy': '/policy.html', '/teahut/refund': '/policy.html', '/teahut/shipping': '/policy.html', '/teahut': '/restaurant.html', '/teahut/': '/restaurant.html', '/restaurant': '/restaurant.html', '/restaurant/': '/restaurant.html', '/admin': '/admin.html', '/admin/': '/admin.html' };
+const ALIASES = { '/': '/home.html', '/order': '/order.html', '/offer': '/offer.html', '/teahut/terms': '/policy.html', '/teahut/privacy': '/policy.html', '/teahut/refund': '/policy.html', '/teahut/shipping': '/policy.html', '/teahut/contact': '/policy.html', '/teahut': '/restaurant.html', '/teahut/': '/restaurant.html', '/restaurant': '/restaurant.html', '/restaurant/': '/restaurant.html', '/admin': '/admin.html', '/admin/': '/admin.html' };
 
 export default {
   async fetch(request, env, ctx) {

@@ -38,6 +38,7 @@ export function applySite(s = {}, page = '') {
     const pol = s.policies || {};
     if (pol.terms) link('Terms', '/teahut/terms'); if (pol.privacy) link('Privacy', '/teahut/privacy');
     if (pol.refund) link('Refunds', '/teahut/refund'); if (pol.shipping) link('Delivery', '/teahut/shipping');
+    link('Contact us', '/teahut/contact');
     if (f.childElementCount) main.append(f);
   }
 }
@@ -94,9 +95,29 @@ if (document.getElementById('offerPage')) (async () => {
 
 // Policy pages: /teahut/terms, /teahut/privacy, /teahut/refund, /teahut/shipping (text written in the CRM).
 if (document.getElementById('policyPage')) (async () => {
-  const kind = (/\/teahut\/(terms|privacy|refund|shipping)\/?$/.exec(location.pathname) || [])[1];
-  const names = { terms: 'Terms & conditions', privacy: 'Privacy policy', refund: 'Refund & cancellation policy', shipping: 'Shipping & delivery policy' };
+  const kind = (/\/teahut\/(terms|privacy|refund|shipping|contact)\/?$/.exec(location.pathname) || [])[1];
+  const names = { terms: 'Terms & conditions', privacy: 'Privacy policy', refund: 'Refund & cancellation policy', shipping: 'Shipping & delivery policy', contact: 'Contact us' };
   const el = k => document.getElementById(k);
+  if (kind === 'contact') {
+    try {
+      const m = await fetch('/api/restaurant/menu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' }).then(r => r.json());
+      const s = m.restaurant || {}; applySite(s, 'policy');
+      document.title = 'Contact us · ' + (s.brand_name || s.name || 'Tea Hut');
+      el('polTitle').textContent = 'Contact us';
+      const box = el('polText'); box.textContent = '';
+      const row = (label, text, href) => { if (!text) return; const p = document.createElement('p'); const b = document.createElement('b'); b.textContent = label + ': ';
+        p.append(b); if (href) { const a = document.createElement('a'); a.href = href; a.textContent = text; p.append(a); } else p.append(text); box.append(p); };
+      row('Business', [s.brand_name || s.name, s.legal_name && s.legal_name !== s.name ? '(' + s.legal_name + ')' : ''].filter(Boolean).join(' '));
+      row('Address', s.address);
+      row('Phone', s.phone, s.phone ? 'tel:' + s.phone.replace(/[^+\d]/g, '') : '');
+      row('Email', s.email, s.email ? 'mailto:' + s.email : '');
+      row('WhatsApp', s.whatsapp_number ? '+' + s.whatsapp_number : '', s.whatsapp_number ? 'https://wa.me/' + s.whatsapp_number : '');
+      row('Opening hours', s.hours);
+      row('Map', s.maps_url ? 'Open in Google Maps' : '', s.maps_url);
+      if (!box.childElementCount) box.textContent = 'Please visit us at the shop.';
+    } catch { el('polText').textContent = 'Please visit us at the shop.'; }
+    el('policyPage').hidden = false; return;
+  }
   try {
     const [p, m] = await Promise.all([fetch('/api/restaurant/policy/' + kind, { cache: 'no-store' }).then(r => r.json()),
       fetch('/api/restaurant/menu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' }).then(r => r.json()).catch(() => ({}))]);
