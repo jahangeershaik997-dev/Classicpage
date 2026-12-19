@@ -23,6 +23,7 @@ async function actor(env, request) {
 const int = (v, min, max) => { const n = Number(v); check(Number.isInteger(n) && n >= min && n <= max, 'validation_failed'); return n; };
 const optInt = (v, min, max) => v === undefined || v === null || v === '' ? null : int(v, min, max);
 const str = (v, max, re) => { const s = typeof v === 'string' ? v.trim() : ''; check(s.length <= max && (!re || !s || re.test(s)), 'validation_failed'); return s; };
+const say = (v, ok, msg) => { if (!ok(v)) throw new AppError('validation_failed', 400, msg); return v; };
 const bool = v => v === undefined ? undefined : v === true;
 const date = v => { if (!v) return null; check(/^\d{4}-\d{2}-\d{2}$/.test(v), 'validation_failed'); return v; };
 const STATUSES = ['open', 'creating', 'pending', 'paid', 'failed', 'expired', 'revoked', 'refunded', 'partially_refunded'];
@@ -116,8 +117,10 @@ export async function admin(env, request, url, data, deps) {
       id: optInt(body.id, 1, 2 ** 31), name: str(body.name, 60), kind: ['food', 'beverage'].includes(body.kind) ? body.kind : fail('validation_failed'),
       sort: optInt(body.sort, -1000, 1000), active: bool(body.active) } }));
     case 'POST item': return reply(await rpc(env, 'rt_admin_save_item', { ...a, p: {
-      id: optInt(body.id, 1, 2 ** 31), category_id: int(body.category_id, 1, 2 ** 31), sku: str(body.sku, 40, /^[a-z0-9][a-z0-9-]{1,39}$/i),
-      name: str(body.name, 80), description: str(body.description, 200), price_paise: int(body.price_paise, 1, 10000000), active: bool(body.active) } }));
+      id: optInt(body.id, 1, 2 ** 31), category_id: int(body.category_id, 1, 2 ** 31),
+      sku: say(str(body.sku, 80).toLowerCase(), v => /^[a-z0-9][a-z0-9-]{1,39}$/.test(v), 'Item code: use small letters, numbers and dashes only (2-40), e.g. masala-tea.'),
+      name: say(str(body.name, 80), v => v.length >= 1, 'Item name cannot be empty.'), description: str(body.description, 200),
+      price_paise: say(Number(body.price_paise), v => Number.isInteger(v) && v >= 1 && v <= 10000000, 'Price must be more than 0.'), active: bool(body.active) } }));
     case 'POST tax': return reply(await rpc(env, 'rt_admin_save_tax', { ...a, p: {
       id: optInt(body.id, 1, 2 ** 31), code: str(body.code, 20, /^[A-Za-z][A-Za-z0-9_]{1,19}$/), name: str(body.name, 60),
       rate_bp: int(body.rate_bp, 0, 10000), active: bool(body.active), sort: optInt(body.sort, -1000, 1000) } }));

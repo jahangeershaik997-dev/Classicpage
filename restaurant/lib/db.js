@@ -21,6 +21,11 @@ export async function rpc(env, fn, args = {}) {
     if (message === 'forbidden' || response.status === 403) fail('forbidden', 403);
     // Business-rule errors raised by the SQL functions are safe, known codes.
     if (MESSAGES[message] && response.status < 500) throw new AppError(message, message === 'not_found' ? 404 : 400);
+    const ITEM_HELP = { sku: 'Item code: use small letters, numbers and dashes only (2-40), e.g. masala-tea.', name: 'Item name: 1 to 80 characters.',
+      description: 'Description: at most 200 characters.', price_paise: 'Price must be more than 0.' };
+    const itemField = /menu_items_(\w+?)_check/.exec(message)?.[1];
+    if (itemField && ITEM_HELP[itemField]) throw new AppError('validation_failed', 400, ITEM_HELP[itemField]);
+    if (/menu_items_sku_key|duplicate key.*sku/.test(message)) throw new AppError('validation_failed', 400, 'Another item already uses this item code. Pick a different code.');
     const field = /settings_(\w+?)_check/.exec(message)?.[1] || (/settings_check/.test(message) ? 'coupon_to' : '');
     if (field && FIELD_HELP[field]) throw new AppError('validation_failed', 400, FIELD_HELP[field]);
     if (response.status === 400 && /violates check constraint|invalid input|out of range|null value|syntax/i.test(message)) {
