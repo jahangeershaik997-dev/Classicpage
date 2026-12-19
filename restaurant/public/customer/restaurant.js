@@ -82,6 +82,12 @@ function show(b) {
   const [text, tone] = statusText(b);
   message(b.status === 'paid' ? '' : text, tone);
   if (paid) el('serial').textContent = '';
+  // Save the receipt image to the phone once, automatically, the first time this bill shows as paid.
+  if (b.status === 'paid') {
+    const k = 'teahut_rcpt_' + b.number;
+    let done = false; try { done = localStorage.getItem(k) === '1'; localStorage.setItem(k, '1'); } catch {}
+    if (!done) setTimeout(() => el('download').click(), 600);
+  }
   const sup = el('support'); sup.replaceChildren();
   if (r.support_email || r.phone) {
     sup.append('Need help? ');
