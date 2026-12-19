@@ -132,3 +132,14 @@ details>.grid{margin-top:12px}
   .cardtable td::before { content: attr(data-label); color: #9a9a9a; text-align: left; flex-shrink: 0; }
   .cardtable td[data-label="Name"] { font-size: 1.05em; }
 }
+
+/* Paid bill: receipt card */
+.success { text-align: center; padding: 8px 0 18px; border-bottom: 1px solid rgba(255,255,255,.1); margin-bottom: 18px; }
+.success .tick { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%; background: #1f8f4a; color: #fff;
+  font-size: 36px; line-height: 64px; font-weight: bold; }
+.success h1 { margin: 0 0 4px; }
+.success .paidamount { font-size: 1.6em; font-weight: 700; margin: 0 0 14px; }
+.rcpt { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; text-align: left; max-width: 420px; margin: 0 auto; }
+.rcpt dt { color: #9a9a9a; } .rcpt dd { margin: 0; text-align: right; word-break: break-all; }
+.coupons { margin: 16px auto 0; max-width: 420px; border: 1px dashed rgba(240,210,150,.6); border-radius: 12px; padding: 12px; }
+.coupons .codes { font-size: 1.5em; font-weight: 700; letter-spacing: .04em; margin-top: 4px; }

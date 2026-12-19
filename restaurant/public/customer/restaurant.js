@@ -67,8 +67,19 @@ function show(b) {
   pay.textContent = 'Pay ' + money(b.amount_paise) + (live ? '' : ' · Test mode');
   refresh.hidden = paid || ['expired', 'revoked'].includes(b.status);
   el('print').hidden = el('download').hidden = !paid;
+  el('success').hidden = !paid; el('title').textContent = paid ? 'Receipt' : 'Your order';
+  if (paid) {
+    el('sAmount').textContent = money(b.amount_paise) + ' paid';
+    const info = el('sInfo'); info.replaceChildren();
+    for (const [k, v] of [['Bill', b.number], ['Paid on', when(b.paid_at)], ['Name', b.customer_name], ['Payment ID', b.payment]]) {
+      if (!v) continue; const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; info.append(dt, dd);
+    }
+    const c = el('sCoupons'); c.hidden = !b.coupons?.length;
+    if (b.coupons?.length) c.innerHTML = `<div class="small muted">Your coupon number${b.coupons.length > 1 ? 's' : ''}</div><div class="codes">${b.coupons.map(esc).join(' · ')}</div>`;
+  }
   const [text, tone] = statusText(b);
-  message(text, tone);
+  message(b.status === 'paid' ? '' : text, tone);
+  if (paid) el('serial').textContent = '';
   const sup = el('support'); sup.replaceChildren();
   if (r.support_email || r.phone) {
     sup.append('Need help? ');
@@ -98,32 +109,47 @@ function loadSDK() {
   });
 }
 
-function receiptHtml(b) {
-  const r = b.restaurant || {};
-  const line = (k, v) => `<tr><td>${esc(k)}</td><td style="text-align:right">${esc(v)}</td></tr>`;
-  return `<!doctype html><meta charset="utf-8"><title>Receipt ${esc(b.number)}</title>
-<body style="font-family:Arial,sans-serif;max-width:520px;margin:24px auto;color:#111">
-${LABEL ? `<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p>` : ''}
-<h2 style="margin:0">${esc(r.name || 'Tea Hut by Classic Page')}</h2><p>${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}</p>
-<p>Bill ${esc(b.number)}${b.coupons?.length ? '<br>Coupon' + (b.coupons.length > 1 ? 's' : '') + ' <b>' + esc(b.coupons.join(', ')) + '</b>' : ''}${b.customer_name ? '<br>Customer ' + esc(b.customer_name) : ''}<br>Issued ${esc(when(b.created_at))}<br>Paid ${esc(when(b.paid_at))}<br>${live ? 'Payment' : 'Test payment'} ${esc(b.payment)}</p>
-<table style="width:100%;border-collapse:collapse">${(b.items || []).map(i => line(i.qty + ' × ' + i.name + ' @ ' + money(i.unit), money(i.amount))).join('')}
-${line('Subtotal', money(b.subtotal))}${b.discount ? line('Discount' + (b.discount_name ? ' · ' + b.discount_name : ''), '-' + money(b.discount)) : ''}
-${(b.tax_lines || []).map(t => line(`${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''}`, money(t.amount))).join('')}
-<tr><td><b>Total paid</b></td><td style="text-align:right"><b>${esc(money(b.amount_paise))}</b></td></tr>
-${b.refunded_paise ? line('Refunded', money(b.refunded_paise)) : ''}</table>
-<p>${esc([r.support_email, r.phone].filter(Boolean).join(' · '))}</p><p>${esc(r.footer || '')}</p>
-${LABEL ? `<p style="border:2px solid #000;text-align:center;font-weight:bold;padding:6px">${LABEL}</p>` : ''}</body>`;
-}
 
 refresh.onclick = load;
 el('print').onclick = () => window.print();
 el('download').onclick = () => {
   if (!bill) return;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([receiptHtml(bill)], { type: 'text/html' }));
-  a.download = 'receipt-' + bill.number + '.html';
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  const b = bill, r = b.restaurant || {}, W = 720, pad = 48;
+  const lines = [];
+  const add = (l, rgt = '', o = {}) => lines.push({ l, r: rgt, ...o });
+  add(r.name || 'Tea Hut by Classic Page', '', { size: 34, bold: true, gap: 50 });
+  if (!live) add('TEST - NO REAL PAYMENT', '', { size: 20, bold: true, color: '#b00020' });
+  add('PAYMENT SUCCESSFUL', '', { size: 24, bold: true, color: '#1b7f3b', gap: 44 });
+  add('Bill', b.number); add('Paid on', when(b.paid_at));
+  if (b.customer_name) add('Name', b.customer_name);
+  add('Payment ID', b.payment, { size: 18 });
+  add('', '', { rule: true });
+  for (const i of b.items || []) add(i.qty + ' x ' + i.name, money(i.amount));
+  add('Subtotal', money(b.subtotal));
+  if (b.discount) add('Discount' + (b.discount_name ? ' (' + b.discount_name + ')' : ''), '-' + money(b.discount));
+  for (const t of b.tax_lines || []) add(t.name + ' ' + (t.rate_bp / 100).toFixed(2) + '%' + (b.tax_inclusive ? ' (incl.)' : ''), money(t.amount), { size: 18 });
+  add('', '', { rule: true });
+  add('Total paid', money(b.amount_paise), { size: 30, bold: true, gap: 50 });
+  if (b.refunded_paise) add('Refunded', money(b.refunded_paise));
+  if (b.coupons?.length) { add('', '', { rule: true }); add('Coupon number' + (b.coupons.length > 1 ? 's' : ''), '', { size: 20 }); add(b.coupons.join('  '), '', { size: 32, bold: true, gap: 50 }); }
+  const contact = [r.support_email, r.phone].filter(Boolean).join('  ·  ');
+  if (contact) { add('', '', { rule: true }); add(contact, '', { size: 18, color: '#555' }); }
+  const H = pad * 2 + lines.reduce((h, x) => h + (x.rule ? 24 : x.gap || 38), 0);
+  const cv = document.createElement('canvas'); cv.width = W * 2; cv.height = H * 2;
+  const g = cv.getContext('2d'); g.scale(2, 2); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  let y = pad;
+  for (const x of lines) {
+    if (x.rule) { g.strokeStyle = '#ddd'; g.beginPath(); g.moveTo(pad, y + 8); g.lineTo(W - pad, y + 8); g.stroke(); y += 24; continue; }
+    const h = x.gap || 38; y += h * 0.75;
+    g.font = (x.bold ? 'bold ' : '') + (x.size || 22) + 'px Arial, sans-serif'; g.fillStyle = x.color || '#111';
+    g.textAlign = 'left'; g.fillText(x.l, pad, y, x.r ? W - pad * 2 - 260 : W - pad * 2);
+    if (x.r) { g.textAlign = 'right'; g.fillText(x.r, W - pad, y, 300); }
+    y += h * 0.25;
+  }
+  cv.toBlob(blob => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'TeaHut-receipt-' + b.number + '.png';
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, 'image/png');
 };
 
 pay.onclick = async () => {

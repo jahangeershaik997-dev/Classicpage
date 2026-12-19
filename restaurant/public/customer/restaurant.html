@@ -9,7 +9,14 @@
 <header><div id="brand">TEA HUT BY CLASSIC PAGE</div><div id="brandSub" class="muted"></div></header>
 <article>
 <div class="testband testonly" role="note">TEST — NO REAL PAYMENT</div>
-<h1>Your order</h1>
+<div id="success" class="success" hidden>
+ <div class="tick" aria-hidden="true">✓</div>
+ <h1>Payment successful</h1>
+ <p class="paidamount" id="sAmount"></p>
+ <dl class="rcpt" id="sInfo"></dl>
+ <div id="sCoupons" class="coupons" hidden></div>
+</div>
+<h1 id="title">Your order</h1>
 <div class="meta"><span id="number"></span><span id="serial"></span><span id="issued"></span></div>
 <section id="details" hidden>
  <table><caption class="sr">Items</caption>
@@ -22,8 +29,8 @@
 <div class="actions">
  <button hidden id="pay" type="button">Pay</button>
  <button hidden id="refresh" type="button" class="ghost">Check payment status</button>
- <button hidden id="print" type="button" class="ghost">Print receipt</button>
- <button hidden id="download" type="button" class="ghost">Download receipt</button>
+ <button hidden id="print" type="button" class="ghost">Print / save as PDF</button>
+ <button hidden id="download" type="button">Download receipt</button>
 </div>
 <footer id="support" class="muted small"></footer>
 </article>
