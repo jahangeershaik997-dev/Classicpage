@@ -1,4 +1,4 @@
-// Titan (GoDaddy Professional Email) SMTP sender for the restaurant sandbox, with HTML + text parts.
+// GoDaddy Professional Email (Titan) SMTP sender, via smtpout.secureserver.net for the restaurant sandbox, with HTML + text parts.
 // Based on the production sendTitan() helper in /worker.js, copied so production code is not changed.
 // `connect` is injected (cloudflare:sockets in the Worker, a fake in tests).
 import { validEmail } from './config.js';
@@ -10,7 +10,7 @@ export async function sendMail(env, connect, { to, subject, text, html }) {
   if (env.SMTP_USERNAME !== SENDER || !env.SMTP_PASSWORD) return 'check-smtp-settings';
   let socket, timer, stage = 'connect';
   try {
-    socket = connect({ hostname: 'smtp.titan.email', port: 465 }, { secureTransport: 'on' });
+    socket = connect({ hostname: 'smtpout.secureserver.net', port: 465 }, { secureTransport: 'on' });
     socket.closed?.catch(() => {});
     const reader = socket.readable.getReader();
     const writer = socket.writable.getWriter();
