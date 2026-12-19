@@ -576,3 +576,18 @@ t('cashfree: test keys only in test mode', async () => {
   assert.equal((await h.customer('restaurant/pay/start', b.token)).code, 503);
   assert.equal(h.cfm.calls.length, 0);
 });
+
+t('coupon rollover: series of 3 roll A1-A3 then B1-B3 up to the total limit', async () => {
+  const h = await setup();
+  await sql(`update restaurant.settings set coupon_series_size = 3, coupon_limit = 6, coupon_prefix = 'A' where id`);
+  const payBowls = async n => {
+    const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'veg-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org' } });
+    const order = await h.customer('razorpay/create-order', o.token);
+    await h.checkoutCallback(o.token, h.rz.pay(order.order));
+    return (await h.customer('restaurant/bill', o.token)).coupons;
+  };
+  assert.deepEqual(await payBowls(2), ['A1', 'A2']);
+  assert.deepEqual((await payBowls(3)).sort(), ['A3', 'B1', 'B2']);
+  assert.deepEqual(await payBowls(3), ['B3']);
+  assert.deepEqual(await payBowls(1), []);
+});
