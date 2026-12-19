@@ -1,0 +1,48 @@
+# Weekly encrypted backup of the production Supabase database (whole database, including the restaurant schema).
+# The repository is PUBLIC, so the dump is encrypted (AES-256, gpg) before upload; only BACKUP_PASSPHRASE opens it.
+# Secrets (Settings -> Secrets and variables -> Actions):
+#   SUPABASE_DB_URL     Supabase -> Connect -> Session pooler connection string, with the database password filled in
+#   BACKUP_PASSPHRASE   a long random passphrase; keep a copy offline. Without it the backup cannot be restored.
+# Scheduled workflows run only from the default branch, so this file must also exist on main.
+# Restore: gpg -d backup.sql.gz.gpg | gunzip | psql "<target connection string>"
+name: db-backup
+
+on:
+  schedule:
+    - cron: '17 21 * * 0'   # Sundays 21:17 UTC = Monday 02:47 India
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+      - name: Dump, compress and encrypt
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASSPHRASE" ]; then echo "::error::SUPABASE_DB_URL or BACKUP_PASSPHRASE is not set"; exit 1; fi
+          set -o pipefail
+          name="classicpage-db-$(date -u +%Y-%m-%d).sql.gz.gpg"
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --no-owner --no-privileges --exclude-schema=storage --quote-all-identifiers \
+            | gzip -9 \
+            | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-fd 3 -o "$name" 3<<<"$PASSPHRASE"
+          size=$(stat -c %s "$name"); echo "Backup $name: $size bytes"
+          [ "$size" -gt 10000 ] || { echo "::error::Backup is suspiciously small"; exit 1; }
+          echo "NAME=$name" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}
+          retention-days: 90
+          compression-level: 0

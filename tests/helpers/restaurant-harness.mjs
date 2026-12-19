@@ -35,6 +35,7 @@ export async function database() {
     available = true;
   } catch (e) {
     available = false;
+    if (process.env.RESTAURANT_TEST_REQUIRE_DB) throw e;   // CI: a missing database must fail the run, not skip it
     console.log('# PostgreSQL unavailable, database-backed tests skipped:', e.code || e.message);
   }
   return available;
