@@ -1,0 +1,18 @@
+{
+  "id": "/admin",
+  "name": "Classic Page CRM",
+  "short_name": "CP CRM",
+  "description": "Tea Hut owner and staff portal: bills, cash payments, coupons, customers and reports.",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090a0c",
+  "theme_color": "#090a0c",
+  "categories": ["business", "food"],
+  "icons": [
+    { "src": "/admin.icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/admin.icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/admin.icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

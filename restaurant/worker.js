@@ -16,6 +16,7 @@ export default {
     if (trimmed !== url.pathname && ALIASES[trimmed]) return Response.redirect(url.origin + trimmed + url.search + url.hash, 301);
     const file = FILES[ALIASES[url.pathname] || url.pathname];
     if (file && (request.method === 'GET' || request.method === 'HEAD')) {
+      file.body ??= Uint8Array.from(atob(file.b64), c => c.charCodeAt(0));   // images are bundled as base64
       return new Response(request.method === 'HEAD' ? null : file.body, {
         headers: { ...HEADERS, ...((file === FILES['/order.html'] || file === FILES['/home.html'] || file === FILES['/offer.html'] || file === FILES['/policy.html']) ? { 'X-Robots-Tag': 'all' } : {}), 'Content-Type': file.type, 'Cache-Control': file.type.startsWith('text/html') ? 'no-store' : 'public, max-age=300' }
       });

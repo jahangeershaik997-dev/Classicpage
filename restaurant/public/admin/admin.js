@@ -443,3 +443,4 @@ async function start() {
   if (!cfg?.publishable_key) { $('login').hidden = false; $('loginMsg').textContent = 'The sandbox is not configured yet (missing RESTAURANT_TEST_DB_PUBLISHABLE_KEY).'; return; }
   if (session) start(); else $('login').hidden = false;
 })();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/admin.sw.js', { scope: '/admin' }).catch(() => {});

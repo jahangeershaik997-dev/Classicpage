@@ -6,14 +6,16 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 const dir = new URL('../public/', import.meta.url).pathname;
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 const files = {};
 for (const folder of ['admin', 'customer', 'shared']) {
   for (const name of readdirSync(join(dir, folder))) {
     const type = types[extname(name)];
     if (!type) continue;
     if (files['/' + name]) throw new Error('Two files are both called ' + name + ': rename one.');
-    files['/' + name] = { type, body: readFileSync(join(dir, folder, name), 'utf8') };
+    files['/' + name] = type === 'image/png' ? { type, b64: readFileSync(join(dir, folder, name)).toString('base64') }
+      : { type, body: readFileSync(join(dir, folder, name), 'utf8') };
   }
 }
 // Security headers come from public/_headers (its single "/*" block).
