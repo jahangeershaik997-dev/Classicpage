@@ -46,5 +46,7 @@ test('paid bill shows receipt actions and no pay button', async () => {
   const p = page({ ...bill, status: 'paid', state: 'paid', payable: false, payment: 'pay_1', paid_at: new Date().toISOString() });
   await new Promise(r => setTimeout(r, 20));
   assert.equal(p.el('pay').hidden, true); assert.equal(p.el('print').hidden, false); assert.equal(p.el('download').hidden, false);
-  assert.match(p.el('status').textContent, /pay_1/);
+  assert.equal(p.el('success').hidden, false); assert.equal(p.el('title').textContent, 'Receipt');
+  assert.match(p.el('sAmount').textContent, /1,215\.00 paid/);
+  assert.ok(p.el('sInfo').children.some(c => c.textContent === 'pay_1'));
 });
