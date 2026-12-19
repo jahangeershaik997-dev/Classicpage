@@ -10,7 +10,7 @@ export async function sendMail(env, connect, { to, subject, text, html }) {
   if (env.SMTP_USERNAME !== SENDER || !env.SMTP_PASSWORD) return 'check-smtp-settings';
   let socket, timer, stage = 'connect';
   try {
-    socket = connect({ hostname: 'smtpout.secureserver.net', port: 465 }, { secureTransport: 'on' });
+    socket = connect({ hostname: 'smtp.titan.email', port: 465 }, { secureTransport: 'on' });
     socket.closed?.catch(() => {});
     const reader = socket.readable.getReader();
     const writer = socket.writable.getWriter();
