@@ -376,6 +376,23 @@ t('wrong mode or missing credentials refuse every payment route; no Cashfree cal
   }
 });
 
+t('failure alert: owner gets one email listing problems, at most every 15 minutes, nothing when all is well', async () => {
+  const h = await setup({ OWNER_EMAIL: 'owner@example.org' });
+  await h.scheduled(); await h.settle();
+  assert.equal(h.sent.mail.length, 0);                                   // nothing wrong: no email
+  const { b, order } = await openCheckout(h);
+  h.cfm.pay(order.order); await h.verify(b.token);
+  await h.payHook(h.cfm.pay(order.order));                               // second captured payment: needs attention
+  await sql(`update restaurant.settings set alerts_checked_at = now() - interval '20 minutes'`);
+  await h.scheduled(); await h.settle();
+  const alerts = h.sent.mail.filter(m => /^Alert:/.test(m.subject));
+  assert.equal(alerts.length, 1); assert.equal(alerts[0].to, 'owner@example.org');
+  assert.match(alerts[0].text, /needs attention: Second captured payment/);
+  await h.payHook(h.cfm.pay(order.order));
+  await h.scheduled(); await h.settle();                                  // within 15 minutes: no second alert
+  assert.equal(h.sent.mail.filter(m => /^Alert:/.test(m.subject)).length, 1);
+});
+
 t('second captured payment on a paid bill is flagged for refund, not lost', async () => {
   const h = await setup();
   const { b, order } = await openCheckout(h);

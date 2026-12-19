@@ -13,3 +13,20 @@ export async function dailySummary(env, deps) {
   await deps.sendMail(env, { to: env.OWNER_EMAIL, subject: `Daily sales ${s.date}: ${rupees(s.gross_paise)} from ${s.paid_bills} orders`,
     text: lines.join('\n'), html: '<div style="font-family:Arial,sans-serif">' + lines.map(l => l ? '<p style="margin:4px 0">' + esc(l) + '</p>' : '<br>').join('') + '</div>' });
 }
+
+// Failure alert to the owner (at most one email per 15 minutes): payment problems, messages that failed,
+// and cron steps that crashed (workerErrors). Nothing is sent when everything worked.
+export async function failureAlert(env, deps, workerErrors = []) {
+  if (!emailConfigured(env) || !env.OWNER_EMAIL) return;
+  let s = await rpc(env, 'rt_failure_alerts_due', {}).catch(() => null);
+  if (!s && !workerErrors.length) return;
+  s ||= { items: [] };
+  const items = [...workerErrors.map(w => ({ what: 'Background job failed: ' + w })), ...(s.items || [])];
+  const ist = t => t ? new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true }) : '';
+  const lines = [`${s.name || 'Classic Page'}: ${items.length} problem${items.length === 1 ? '' : 's'} need a look`, '',
+    ...items.map(i => `• ${ist(i.at)} ${i.what}${i.ref ? ' (' + i.ref + ')' : ''}`.replace('•  ', '• ')), '',
+    'Open the CRM: https://classicpage.in/admin', 'Payments: Cashfree dashboard → Transactions.'];
+  const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  await deps.sendMail(env, { to: env.OWNER_EMAIL, subject: `Alert: ${items.length} problem${items.length === 1 ? '' : 's'} at ${s.name || 'Classic Page'}`,
+    text: lines.join('\n'), html: '<div style="font-family:Arial,sans-serif">' + lines.map(l => l ? '<p style="margin:4px 0">' + esc(l) + '</p>' : '<br>').join('') + '</div>' });
+}

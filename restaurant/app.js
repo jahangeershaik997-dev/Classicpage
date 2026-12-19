@@ -5,7 +5,7 @@ import { processOutbox, processBroadcasts } from './lib/notify.js';
 import { whatsappWebhook } from './lib/whatsapp.js';
 import { admin } from './lib/admin.js';
 import { rpc } from './lib/db.js';
-import { dailySummary } from './lib/summary.js';
+import { dailySummary, failureAlert } from './lib/summary.js';
 
 const CUSTOMER = { '/api/restaurant/menu': readMenu, '/api/restaurant/order': placeOrder, '/api/restaurant/bill': readBill,
   '/api/restaurant/pay/start': createOrder, '/api/restaurant/pay/verify': verifyCashfree };
@@ -78,10 +78,13 @@ export function createApp(deps) {
     async scheduled(_event, env, ctx) {
       try { requirePaymentConfig(env); } catch { return; }
       const d = { ...deps, ctx, kick: () => {} };
-      try { await reconcile(env, ctx, d); } catch { console.error('restaurant: reconcile run incomplete'); }
-      try { await processOutbox(env, deps, 20); } catch { console.error('restaurant: outbox run incomplete'); }
-      try { await processBroadcasts(env); } catch { console.error('restaurant: broadcast run incomplete'); }
-      try { await dailySummary(env, deps); } catch { console.error('restaurant: daily summary incomplete'); }
+      const failed = [];
+      const step = async (name, fn) => { try { await fn(); } catch { failed.push(name); console.error('restaurant: ' + name + ' run incomplete'); } };
+      await step('payment check (reconcile)', () => reconcile(env, ctx, d));
+      await step('receipt sending', () => processOutbox(env, deps, 20));
+      await step('WhatsApp updates', () => processBroadcasts(env));
+      await step('daily sales email', () => dailySummary(env, deps));
+      try { await failureAlert(env, deps, failed); } catch { console.error('restaurant: failure alert not sent'); }
     }
   };
 }
