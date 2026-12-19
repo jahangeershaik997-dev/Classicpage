@@ -543,7 +543,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // Restaurant billing runs in its own Worker (wrangler.restaurant.toml), reached through a service binding.
-    if (env.RESTAURANT && /^\/(restaurant(\.|\/|$)|admin(\.|\/|$)|qr\.js$|api\/(restaurant|razorpay|whatsapp)\/)/.test(url.pathname)) {
+    if (env.RESTAURANT && /^\/(restaurant(\.|\/|$)|admin(\.|\/|$)|qr\.js$|api\/(restaurant|whatsapp)\/)/.test(url.pathname)) {
       return env.RESTAURANT.fetch(request);
     }
     const origin = request.headers.get("Origin") || (request.method==="GET"?url.origin:"");

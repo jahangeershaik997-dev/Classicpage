@@ -1,13 +1,13 @@
 import { check, errorReply, fail, parseJson, readBody, reply } from './lib/http.js';
 import { aisensyConfigured, paymentProvider, checkHost, checkJson, checkOrigin, paymentMode, rateLimit, requireDbConfig, requirePaymentConfig } from './lib/config.js';
-import { cashfreeWebhook, createOrder, placeOrder, readBill, readMenu, reconcile, verifyCashfree, verifyPayment, webhook } from './lib/payments.js';
+import { cashfreeWebhook, createOrder, placeOrder, readBill, readMenu, reconcile, verifyCashfree } from './lib/payments.js';
 import { processOutbox, processBroadcasts } from './lib/notify.js';
 import { whatsappWebhook } from './lib/whatsapp.js';
 import { admin } from './lib/admin.js';
 import { rpc } from './lib/db.js';
 import { dailySummary } from './lib/summary.js';
 
-const CUSTOMER = { '/api/restaurant/menu': readMenu, '/api/restaurant/order': placeOrder, '/api/restaurant/bill': readBill, '/api/razorpay/create-order': createOrder, '/api/razorpay/verify-payment': verifyPayment,
+const CUSTOMER = { '/api/restaurant/menu': readMenu, '/api/restaurant/order': placeOrder, '/api/restaurant/bill': readBill,
   '/api/restaurant/pay/start': createOrder, '/api/restaurant/pay/verify': verifyCashfree };
 
 // deps: { sendMail(env, message) } — injected so tests never open sockets.
@@ -40,13 +40,7 @@ export function createApp(deps) {
         if (route === '/api/restaurant/cashfree/webhook') {
           check(request.method === 'POST', 'method_not_allowed', 405);
           requirePaymentConfig(env);
-          check(paymentProvider(env) === 'cashfree', 'not_found', 404);
           return await cashfreeWebhook(env, request, await readBody(request), ctx, d);
-        }
-        if (route === '/api/razorpay/webhook') {
-          check(request.method === 'POST', 'method_not_allowed', 405);
-          requirePaymentConfig(env);
-          return await webhook(env, request, await readBody(request), ctx, d);
         }
         const img = /^\/api\/restaurant\/(offer-image|item-image|site-image)\/(\d{1,15}|logo|banner)$/.exec(route);
         if (img) {

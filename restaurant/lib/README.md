@@ -5,8 +5,7 @@ This runs on Cloudflare, never in the customer's browser. Secrets are only used 
 | File | What it does |
 |---|---|
 | `admin.js` | Every admin action (save item, cash bill, customers, WhatsApp updates…) |
-| `payments.js` | Customer orders and Razorpay payment checks |
-| `razorpay.js` | Talks to Razorpay |
+| `payments.js` | Customer orders and Cashfree payment checks |
 | `notify.js` | Sends receipts and updates: email, WhatsApp (AiSensy), Google Sheets |
 | `templates.js` | Wording of receipt emails and messages |
 | `summary.js` | The daily sales email |

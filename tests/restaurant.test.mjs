@@ -1,6 +1,6 @@
 // Restaurant sandbox tests. Database: REAL local PostgreSQL + real migrations (via PostgREST-style shim).
-// Razorpay, Supabase Auth, WhatsApp, Apps Script and SMTP: MOCKED. No real network call is possible:
-// the harness throws on any unexpected host. These are NOT Razorpay sandbox integration tests.
+// Cashfree, Supabase Auth, WhatsApp, Apps Script and SMTP: MOCKED. No real network call is possible:
+// the harness throws on any unexpected host. These are NOT Cashfree sandbox integration tests.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { database, closeDatabase, setup, sql, OWNER } from './helpers/restaurant-harness.mjs';
@@ -12,7 +12,7 @@ const t = (name, fn) => test(name, async s => { if (!ok) return s.skip('PostgreS
 
 async function openCheckout(h, lines) {
   const b = await h.issue(lines);
-  const order = await h.customer('razorpay/create-order', b.token);
+  const order = await h.start(b.token);
   assert.equal(order.code, 200, JSON.stringify(order));
   return { b, order };
 }
@@ -34,19 +34,20 @@ t('rice bowl pricing: INR 450 tax-inclusive, automatic 10% from three bowls (mix
   assert.deepEqual(view.tax_lines.map(x => [x.code, x.amount]), [['CGST', 2893], ['SGST', 2893]]);
   assert.equal(view.restaurant.name, 'Sandbox Kitchen'); assert.match(view.number, /^CP-\d+$/);
   assert.equal(view.token_hash, undefined); assert.equal(view.id, undefined);
-  const order = await h.customer('razorpay/create-order', b.token, { amount: 1, amount_paise: 1, currency: 'USD' });
-  assert.equal(h.rz.orders.get(order.order).amount, 121500);
-  assert.equal(h.rz.orders.get(order.order).currency, 'INR');
+  const order = await h.customer('restaurant/pay/start', b.token, { amount: 1, amount_paise: 1, currency: 'USD' });
+  assert.equal(h.cfm.orders.get(order.order).order_amount, 1215);   // rupees, from the bill, never from the browser
+  assert.equal(h.cfm.orders.get(order.order).order_currency, 'INR');
 });
 
-t('valid successful payment via checkout callback, then webhook duplicate is idempotent', async () => {
+t('valid successful payment via verify, then duplicate webhook is idempotent', async () => {
   const h = await setup({ TEST_NOTIFICATIONS: 'enabled', TEST_CUSTOMER_EMAIL: 'buyer@example.org', TEST_OWNER_EMAIL: 'owner@example.org' });
   const { b, order } = await openCheckout(h);
-  const p = h.rz.pay(order.order);
-  const r = await h.checkoutCallback(b.token, p);
+  const p = h.cfm.pay(order.order);
+  const r = await h.verify(b.token);
   assert.equal(r.state, 'paid');
-  const hook1 = await h.hook('payment.captured', p, { eventId: 'evt_same1' });
-  const hook2 = await h.hook('payment.captured', p, { eventId: 'evt_same1' });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const hook1 = await h.hook('PAYMENT_SUCCESS_WEBHOOK', { order: { order_id: p.order_id } }, { ts });
+  const hook2 = await h.hook('PAYMENT_SUCCESS_WEBHOOK', { order: { order_id: p.order_id } }, { ts });
   assert.equal(hook1.outcome, 'already_paid'); assert.equal(hook2.duplicate, true);
   await h.settle();
   assert.equal(h.sent.mail.length, 2);
@@ -55,30 +56,33 @@ t('valid successful payment via checkout callback, then webhook duplicate is ide
   assert.equal(view.status, 'paid'); assert.equal(view.payment, p.id);
 });
 
-t('invalid checkout signature and wrong order id are rejected', async () => {
+t('verify never trusts the browser: nothing paid at Cashfree keeps the bill pending', async () => {
   const h = await setup();
   const { b, order } = await openCheckout(h);
-  const p = h.rz.pay(order.order);
-  assert.equal((await h.checkoutCallback(b.token, p, { razorpay_signature: '0'.repeat(64) })).code, 401);
-  assert.equal((await h.checkoutCallback(b.token, p, { razorpay_order_id: 'order_fake' })).code, 400);
-  assert.equal((await h.bill(b.token)).state, 'pending');
+  assert.equal((await h.verify(b.token)).state, 'pending');
+  const other = await h.issue(); const o2 = await h.start(other.token);
+  h.cfm.pay(o2.order);                                   // a real payment, but on a different bill's order
+  assert.equal((await h.verify(b.token)).state, 'pending');
+  assert.equal((await h.bill(b.token)).state, 'pending'); assert.ok(order.order);
 });
 
 t('modified webhook body and wrong webhook secret are rejected', async () => {
   const h = await setup();
   const { order } = await openCheckout(h);
-  const p = h.rz.pay(order.order);
-  assert.equal((await h.hook('payment.captured', p, { tamper: true })).code, 401);
-  assert.equal((await h.hook('payment.captured', p, { secret: 'not-the-secret-123' })).code, 401);
-  assert.equal((await sql(`select count(*)::int c from restaurant.events where source='razorpay_webhook'`)).rows[0].c, 0);
+  const p = h.cfm.pay(order.order);
+  const data = { order: { order_id: p.order_id } };
+  assert.equal((await h.hook('PAYMENT_SUCCESS_WEBHOOK', data, { tamper: true })).code, 401);
+  assert.equal((await h.hook('PAYMENT_SUCCESS_WEBHOOK', data, { secret: 'not-the-secret-123' })).code, 401);
+  assert.equal((await h.hook('PAYMENT_SUCCESS_WEBHOOK', data, { ts: String(Math.floor(Date.now() / 1000) - 3600) })).code, 401); // replay
+  assert.equal((await sql(`select count(*)::int c from restaurant.events where source='cashfree_webhook'`)).rows[0].c, 0);
 });
 
 t('concurrent duplicate callbacks and webhooks confirm once and queue one set of receipts', async () => {
   const h = await setup({ TEST_NOTIFICATIONS: 'enabled', TEST_CUSTOMER_EMAIL: 'buyer@example.org', TEST_OWNER_EMAIL: 'owner@example.org' });
   const { b, order } = await openCheckout(h);
-  const p = h.rz.pay(order.order);
-  const results = await Promise.all([h.checkoutCallback(b.token, p), h.hook('payment.captured', p), h.hook('order.paid', p),
-    h.checkoutCallback(b.token, p), h.hook('payment.captured', p)]);
+  const p = h.cfm.pay(order.order);
+  const results = await Promise.all([h.verify(b.token), h.payHook(p), h.payHook(p),
+    h.verify(b.token), h.payHook(p)]);
   for (const r of results) assert.ok([200].includes(r.code), JSON.stringify(r));
   await h.settle();
   const n = (await sql(`select count(*)::int c from restaurant.notifications`)).rows[0].c;
@@ -89,83 +93,77 @@ t('concurrent duplicate callbacks and webhooks confirm once and queue one set of
 t('concurrent create-order calls create exactly one provider order', async () => {
   const h = await setup();
   const b = await h.issue();
-  const rs = await Promise.all(Array.from({ length: 6 }, () => h.customer('razorpay/create-order', b.token)));
-  assert.equal(h.rz.orders.size, 1);
+  const rs = await Promise.all(Array.from({ length: 6 }, () => h.start(b.token)));
+  assert.equal(h.cfm.orders.size, 1);
   assert.ok(rs.every(r => r.code === 200 || r.error === 'busy'));
   assert.ok(rs.some(r => r.order));
 });
 
-t('incorrect amount, currency, order association and refunded-before-capture are rejected', async () => {
-  for (const change of [{ amount: 1 }, { currency: 'USD' }, { amount_refunded: 100, status: 'refunded' }]) {
+t('incorrect amount or currency at Cashfree is never marked paid and is flagged', async () => {
+  for (const [amount, extra] of [[1, {}], [undefined, { payment_currency: 'USD' }]]) {
     const h = await setup();
     const { b, order } = await openCheckout(h);
-    const p = h.rz.pay(order.order, change);
-    const r = await h.checkoutCallback(b.token, p);
-    assert.equal(r.code, 409, JSON.stringify(change));
+    h.cfm.pay(order.order, 'SUCCESS', amount, extra);
+    const r = await h.verify(b.token);
+    assert.equal(r.code, 409, JSON.stringify(extra));
     const row = await h.bill(b.token);
     assert.equal(row.state, 'pending'); assert.ok(row.needs_attention);
   }
-  const h = await setup();
-  const { b, order } = await openCheckout(h);
-  const other = await h.issue();
-  const o2 = await h.customer('razorpay/create-order', other.token);
-  const p = h.rz.pay(o2.order);  // a real payment, but for a different bill's order
-  assert.equal((await h.checkoutCallback(b.token, p, { razorpay_order_id: order.order })).code, 401);
 });
 
 t('failed payment is recorded, bill stays payable, owner-only failure email', async () => {
   const h = await setup({ TEST_NOTIFICATIONS: 'enabled', TEST_CUSTOMER_EMAIL: 'buyer@example.org', TEST_OWNER_EMAIL: 'owner@example.org' });
   const { b, order } = await openCheckout(h);
-  const p = h.rz.pay(order.order, { status: 'failed', captured: false, error_code: 'BAD_REQUEST_ERROR', error_description: 'Payment declined by bank' });
-  assert.equal((await h.checkoutCallback(b.token, p)).state, 'failed');
-  assert.equal((await h.hook('payment.failed', p)).outcome, 'failed');
+  const p = h.cfm.pay(order.order, 'FAILED', undefined, { payment_message: 'Payment declined by bank', error_details: { error_code: 'BAD_REQUEST', error_description: 'Payment declined by bank' } });
+  assert.equal((await h.verify(b.token)).state, 'failed');
+  assert.equal((await h.payHook(p, 'PAYMENT_FAILED_WEBHOOK')).outcome, 'failed');
   await h.settle();
   const view = await h.customer('restaurant/bill', b.token);
   assert.equal(view.status, 'failed'); assert.equal(view.payable, true); assert.match(view.last_failure.description, /declined/);
   assert.deepEqual(h.sent.mail.map(m => m.to), ['owner@example.org']);
-  const p2 = h.rz.pay(order.order);           // customer retries on the same order and succeeds
-  assert.equal((await h.checkoutCallback(b.token, p2)).state, 'paid');
+  const p2 = h.cfm.pay(order.order);           // customer retries on the same order and succeeds
+  assert.equal((await h.verify(b.token)).state, 'paid');
 });
 
-t('cancelled checkout (no payment) leaves the bill pending; pending/authorized payment is 202', async () => {
+t('cancelled checkout (no payment) leaves the bill pending; reopening reuses the same order', async () => {
   const h = await setup();
   const { b, order } = await openCheckout(h);
-  assert.equal((await h.customer('razorpay/create-order', b.token)).order, order.order); // reopen reuses the order
-  const p = h.rz.pay(order.order, { status: 'authorized', captured: false });
-  assert.equal((await h.checkoutCallback(b.token, p)).code, 202);
-  assert.equal((await h.hook('payment.captured', { ...p, status: 'captured' })).code, 503); // still not captured at provider: retry later
-  Object.assign(p, { status: 'captured', captured: true });
-  assert.equal((await h.hook('payment.captured', p)).outcome, 'paid');
+  assert.equal((await h.start(b.token)).order, order.order);
+  h.cfm.pay(order.order, 'USER_DROPPED');
+  assert.notEqual((await h.verify(b.token)).state, 'paid');
+  assert.notEqual((await h.bill(b.token)).state, 'paid');
+  const p = h.cfm.pay(order.order);
+  assert.equal((await h.payHook(p)).outcome, 'paid');
 });
 
 t('provider timeout during order creation keeps the lock; recovery adopts the existing order, never duplicates', async () => {
   const h = await setup();
   const b = await h.issue();
-  h.rz.fail['POST orders'] = 'ambiguous';
-  const first = await h.customer('razorpay/create-order', b.token);
+  h.cfm.fail['POST orders'] = 'ambiguous';
+  const first = await h.start(b.token);
   assert.equal(first.code, 503); assert.equal(first.error, 'provider_unavailable'); assert.match(first.message, /did not respond/);
-  delete h.rz.fail['POST orders'];
-  assert.equal((await h.customer('razorpay/create-order', b.token)).error, 'busy');   // lock still held
+  delete h.cfm.fail['POST orders'];
+  assert.equal((await h.start(b.token)).error, 'busy');   // lock still held
   await sql(`update restaurant.bills set creating_since = now() - interval '2 minutes'`);
-  const again = await h.customer('razorpay/create-order', b.token);
-  assert.equal(again.code, 200); assert.equal(h.rz.orders.size, 1); assert.equal(again.order, [...h.rz.orders.keys()][0]);
+  const again = await h.start(b.token);
+  assert.equal(again.code, 200); assert.equal(h.cfm.orders.size, 1); assert.equal(again.order, [...h.cfm.orders.keys()][0]);
 });
 
 t('scheduled reconciliation: releases a stale lock only when no provider order exists; recovers missed webhooks', async () => {
   const h = await setup({ TEST_NOTIFICATIONS: 'enabled', TEST_OWNER_EMAIL: 'owner@example.org' });
   const b = await h.issue();
-  h.rz.fail['POST orders'] = 'timeout';                       // request never reached the provider
-  assert.equal((await h.customer('razorpay/create-order', b.token)).code, 503);
-  h.rz.fail['GET orders'] = 'timeout';                        // provider lookup fails: lock must NOT be released
+  h.cfm.fail['POST orders'] = 'timeout';                       // request never reached the provider
+  assert.equal((await h.start(b.token)).code, 503);
+  h.cfm.fail['GET orders'] = 'timeout';                        // provider lookup fails: lock must NOT be released
   await sql(`update restaurant.bills set creating_since = now() - interval '2 minutes'`);
   await h.scheduled();
   assert.equal((await h.bill(b.token)).state, 'creating');
-  delete h.rz.fail['GET orders']; delete h.rz.fail['POST orders'];
+  delete h.cfm.fail['GET orders']; delete h.cfm.fail['POST orders'];
   await sql(`update restaurant.bills set creating_since = now() - interval '2 minutes'`);
   await h.scheduled();
   assert.equal((await h.bill(b.token)).state, 'open');
-  const o = await h.customer('razorpay/create-order', b.token);
-  const p = h.rz.pay(o.order);                                // paid, but browser closed and webhook lost
+  const o = await h.start(b.token);
+  const p = h.cfm.pay(o.order);                                // paid, but browser closed and webhook lost
   await sql(`update restaurant.bills set updated_at = now() - interval '20 minutes'`);
   await h.scheduled(); await h.settle();
   assert.equal((await h.bill(b.token)).state, 'paid'); assert.equal((await h.bill(b.token)).payment_id, p.id);
@@ -179,7 +177,7 @@ t('database timeout and errors give a clear, safe customer message', async () =>
   const r = await h.customer('restaurant/bill', b.token);
   assert.equal(r.code, 503); assert.equal(r.error, 'service_unavailable'); assert.match(r.message, /temporarily unavailable/);
   h.db.fail = 'error';
-  const r2 = await h.customer('razorpay/create-order', b.token);
+  const r2 = await h.start(b.token);
   assert.equal(r2.code, 503); assert.doesNotMatch(JSON.stringify(r2), /boom|secret/i);
 });
 
@@ -187,35 +185,36 @@ t('expired and revoked bills cannot open checkout; paid-after-open still confirm
   const h = await setup();
   const b = await h.issue();
   await sql(`update restaurant.bills set expires_at = now() - interval '1 minute'`);
-  const e = await h.customer('razorpay/create-order', b.token);
+  const e = await h.start(b.token);
   assert.equal(e.code, 410); assert.equal(e.error, 'expired');
   const b2 = await h.issue();
   assert.equal((await h.adminCall('bill/revoke', { id: (await h.bill(b2.token)).id, reason: 'Wrong table' })).outcome, 'revoked');
-  const r = await h.customer('razorpay/create-order', b2.token);
+  const r = await h.start(b2.token);
   assert.equal(r.error, 'revoked'); assert.equal((await h.customer('restaurant/bill', b2.token)).status, 'revoked');
   const b3 = await h.issue();
-  const o = await h.customer('razorpay/create-order', b3.token);
+  const o = await h.start(b3.token);
   await sql(`update restaurant.bills set expires_at = now() - interval '1 minute' where provider_order = $1`, [o.order]);
-  assert.equal((await h.checkoutCallback(b3.token, h.rz.pay(o.order))).state, 'paid'); // money taken must be honoured
+  h.cfm.pay(o.order);
+  assert.equal((await h.verify(b3.token)).state, 'paid'); // money taken must be honoured
   assert.equal((await h.adminCall('bill/revoke', { id: (await h.bill(b3.token)).id })).code, 400);
 });
 
 t('partial then full refund tracking, replay-safe, one refund receipt per refund', async () => {
   const h = await setup({ TEST_NOTIFICATIONS: 'enabled', TEST_CUSTOMER_EMAIL: 'buyer@example.org' });
   const { b, order } = await openCheckout(h);
-  const p = h.rz.pay(order.order);
-  await h.checkoutCallback(b.token, p); await h.settle();
-  const r1 = h.rz.refund(p.id, 10000);
-  assert.equal((await h.hook('refund.processed', r1)).outcome, 'processed');
-  assert.equal((await h.hook('refund.processed', r1)).outcome, 'processed'); // different event id, same refund
+  const p = h.cfm.pay(order.order);
+  await h.verify(b.token); await h.settle();
+  const r1 = h.cfm.refund(p, 100);
+  assert.equal((await h.refundHook(r1)).outcome, 'processed');
+  await new Promise(r => setTimeout(r, 1100));
+  assert.equal((await h.refundHook(r1)).outcome, 'processed'); // a later delivery of the same refund
   let view = await h.customer('restaurant/bill', b.token);
   assert.equal(view.status, 'partially_refunded'); assert.equal(view.refunded_paise, 10000);
-  const r2 = h.rz.refund(p.id, 243000 - 10000);
-  await h.hook('refund.created', { ...r2, status: 'pending' });
-  h.rz.refunds.get(r2.id).status = 'pending';
-  assert.equal((await h.hook('refund.created', r2)).outcome, 'pending');
-  h.rz.refunds.get(r2.id).status = 'processed';
-  await h.hook('refund.processed', r2);
+  const r2 = h.cfm.refund(p, 2430 - 100, 'PENDING');
+  assert.equal((await h.refundHook(r2)).outcome, 'pending');
+  r2.refund_status = 'SUCCESS';
+  await new Promise(r => setTimeout(r, 1100));
+  await h.refundHook(r2);
   view = await h.customer('restaurant/bill', b.token);
   assert.equal(view.status, 'refunded'); assert.equal(view.refunded_paise, 243000);
   await h.settle();
@@ -227,7 +226,8 @@ t('notification retry with backoff, then success; disabled channel is skipped, n
   const h = await setup({ TEST_NOTIFICATIONS: 'enabled', TEST_OWNER_EMAIL: 'owner@example.org' });
   h.setMail('smtp-connect');
   const { b, order } = await openCheckout(h);
-  await h.checkoutCallback(b.token, h.rz.pay(order.order)); await h.settle();
+  h.cfm.pay(order.order);
+  await h.verify(b.token); await h.settle();
   let n = (await sql(`select * from restaurant.notifications`)).rows[0];
   assert.equal(n.status, 'failed'); assert.equal(n.attempts, 1); assert.ok(n.next_attempt_at > new Date());
   h.setMail('accepted');
@@ -236,11 +236,11 @@ t('notification retry with backoff, then success; disabled channel is skipped, n
   n = (await sql(`select * from restaurant.notifications`)).rows[0];
   assert.equal(n.status, 'sent'); assert.equal(n.attempts, 2); assert.equal(h.sent.mail.length, 2);
   // owner turns notifications off: queued items are skipped at send time
-  const b2 = await h.issue(); const o2 = await h.customer('razorpay/create-order', b2.token);
+  const b2 = await h.issue(); const o2 = await h.start(b2.token);
   delete h.env.TEST_NOTIFICATIONS;
   h.env.TEST_NOTIFICATIONS = 'enabled'; h.setMail('accepted');
   await sql(`update restaurant.notifications set status='sent'`);
-  await h.checkoutCallback(b2.token, h.rz.pay(o2.order));
+  h.cfm.pay(o2.order); await h.verify(b2.token);
   h.env.TEST_NOTIFICATIONS = 'disabled';
   await h.settle();
   assert.equal((await sql(`select status from restaurant.notifications order by id desc limit 1`)).rows[0].status, 'skipped');
@@ -257,7 +257,8 @@ t('WhatsApp needs allowlist + env consent + recorded DB consent; STOP opts out; 
   const h = await setup(wa);
   await h.adminCall('consent', { action: 'grant', recipient: '919900000001', role: 'owner', source: 'Signed staff consent form' });
   const { b, order } = await openCheckout(h);
-  await h.checkoutCallback(b.token, h.rz.pay(order.order)); await h.settle();
+  h.cfm.pay(order.order);
+  await h.verify(b.token); await h.settle();
   assert.deepEqual(h.sent.wa.map(m => m.to), ['919900000001']);          // customer has no DB consent -> skipped
   assert.equal(h.sent.wa[0].template.components[0].parameters[0].text, 'TEST — NO REAL PAYMENT');
   const statuses = (await sql(`select recipient, status from restaurant.notifications where channel='whatsapp' order by id`)).rows;
@@ -306,8 +307,9 @@ t('owner CRM: menu, taxes, discounts, settings, bills, search/filter, report, CS
   assert.equal(cat.items.find(i => i.sku === 'kheer').price_paise, 9500); assert.equal(cat.settings.bill_validity_minutes, 60);
   const issued = await h.issue([{ item_id: 1, qty: 1 }], { table_label: '=HYPERLINK("x")' });
   assert.match(issued.link, /^https:\/\/restaurant-test\.classicpage\.in\/teahut#[0-9a-f-]{36}$/);
-  const o = await h.customer('razorpay/create-order', issued.token);
-  await h.checkoutCallback(issued.token, h.rz.pay(o.order));
+  const o = await h.start(issued.token);
+  h.cfm.pay(o.order);
+  await h.verify(issued.token);
   await h.issue();
   assert.equal((await h.adminCall('bills?status=paid')).total, 1);
   assert.equal((await h.adminCall('bills?status=open')).total, 1);
@@ -332,7 +334,7 @@ t('wrong origin, wrong host, wrong content type and oversized requests are rejec
   assert.equal((await h.request('/api/restaurant/bill', { body: { token: b.token }, headers: { origin: null } })).code, 403);
   assert.equal((await h.request('/api/restaurant/bill', { body: { token: b.token }, headers: { 'content-type': 'text/plain' } })).code, 415);
   assert.equal((await h.request('/api/restaurant/bill', { raw: JSON.stringify({ token: b.token, pad: 'x'.repeat(70000) }) })).code, 413);
-  assert.equal((await h.request('/api/razorpay/webhook', { raw: 'x'.repeat(70000), headers: { origin: null } })).code, 413);
+  assert.equal((await h.request('/api/restaurant/cashfree/webhook', { raw: 'x'.repeat(70000), headers: { origin: null } })).code, 413);
   const res = await h.app.fetch(new Request('https://classicpage.in/api/restaurant/bill', { method: 'POST', body: '{}',
     headers: { origin: 'https://classicpage.in', 'content-type': 'application/json' } }), h.env, h.ctx);
   assert.equal(res.status, 403);
@@ -352,36 +354,35 @@ t('rate limiting on customer endpoints', async () => {
 
 t('unknown webhook events are recorded and ignored; unknown orders ignored', async () => {
   const h = await setup();
-  const r = await h.hook('payment.dispute.created', { id: 'disp_1' });
+  const r = await h.hook('DISPUTE_CREATED_WEBHOOK', { dispute: { id: 'd1' } });
   assert.equal(r.ignored, true);
-  assert.equal((await sql(`select outcome from restaurant.events where source='razorpay_webhook'`)).rows[0].outcome, 'ignored');
-  const p = { id: 'pay_zzz', order_id: 'order_unknown', amount: 100, currency: 'INR', status: 'captured', captured: true };
-  h.rz.payments.set(p.id, p);
-  assert.equal((await h.hook('payment.captured', p)).ignored, true);
+  assert.equal((await sql(`select outcome from restaurant.events where source='cashfree_webhook'`)).rows[0].outcome, 'ignored');
+  assert.equal((await h.hook('PAYMENT_SUCCESS_WEBHOOK', { order: { order_id: 'order_CF' + '0'.repeat(32) + 'A1' } })).ignored, true);
 });
 
-t('test-mode enforcement: live or missing credentials refuse every payment route; no live call is made', async () => {
-  for (const bad of [{ RAZORPAY_KEY_ID: 'rzp_live_abc123' }, { RAZORPAY_MODE: 'live' }, { RAZORPAY_MODE: undefined },
-    { RAZORPAY_WEBHOOK_SECRET: undefined }, { RAZORPAY_KEY_SECRET: 'same-secret-123', RAZORPAY_WEBHOOK_SECRET: 'same-secret-123' },
+t('wrong mode or missing credentials refuse every payment route; no Cashfree call is made', async () => {
+  for (const bad of [{ CASHFREE_SECRET_KEY: 'cfsk_ma_prod_0123456789abcdef0123456789' }, { CASHFREE_MODE: 'live' }, { CASHFREE_MODE: undefined },
+    { CASHFREE_APP_ID: undefined }, { CASHFREE_SECRET_KEY: 'short' },
     { RESTAURANT_TEST_DB_URL: 'https://evil.example.com' },
     { PRODUCTION_SUPABASE_URL: 'https://sandbox.supabase.co' }]) {
     const h = await setup();
     const b = await h.issue();
     Object.assign(h.env, bad);
     for (const k of Object.keys(bad)) if (bad[k] === undefined) delete h.env[k];
-    const r = await h.customer('razorpay/create-order', b.token);
+    const r = await h.start(b.token);
     assert.equal(r.code, 503, JSON.stringify(bad)); assert.equal(r.error, 'not_configured');
-    assert.equal((await h.hook('payment.captured', { id: 'pay_1', order_id: 'order_1' })).code, 503);
-    assert.equal(h.rz.calls.length, 0);
+    assert.equal((await h.hook('PAYMENT_SUCCESS_WEBHOOK', { order: { order_id: 'x' } })).code, 503);
+    assert.equal(h.cfm.calls.length, 0);
   }
 });
 
 t('second captured payment on a paid bill is flagged for refund, not lost', async () => {
   const h = await setup();
   const { b, order } = await openCheckout(h);
-  await h.checkoutCallback(b.token, h.rz.pay(order.order));
-  const second = h.rz.pay(order.order);
-  assert.equal((await h.hook('payment.captured', second)).outcome, 'duplicate_payment');
+  h.cfm.pay(order.order);
+  await h.verify(b.token);
+  const second = h.cfm.pay(order.order);
+  assert.equal((await h.payHook(second)).outcome, 'already_paid');   // the bill stays paid; the extra payment is flagged below
   assert.match((await h.bill(b.token)).needs_attention, /Second captured payment/);
   assert.equal((await h.adminCall('report?bucket=day')).open_attention, 1);
 });
@@ -401,8 +402,9 @@ t('online order: customer places an order, pays, gets serial A1 and an email; ow
   const row = await h.bill(o.token);
   assert.equal(row.source, 'online'); assert.equal(row.customer_phone, '9876543210'); assert.equal(row.customer_email, 'ravi@example.org');
   assert.equal(row.serial_no, null);
-  const order = await h.customer('razorpay/create-order', o.token);
-  const r = await h.checkoutCallback(o.token, h.rz.pay(order.order));
+  const order = await h.start(o.token);
+  h.cfm.pay(order.order);
+  const r = await h.verify(o.token);
   assert.equal(r.state, 'paid');
   const view = await h.customer('restaurant/bill', o.token);
   assert.deepEqual(view.coupons, ['A1', 'A2', 'A3']); assert.equal(view.customer_name, 'Ravi Kumar'); assert.equal(view.customer_email, undefined);
@@ -416,8 +418,9 @@ t('coupons: one per bowl inside the offer dates, none outside them', async () =>
   const h = await setup();
   const payBowls = async n => {
     const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'paneer-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org' } });
-    const order = await h.customer('razorpay/create-order', o.token);
-    await h.checkoutCallback(o.token, h.rz.pay(order.order));
+    const order = await h.start(o.token);
+    h.cfm.pay(order.order);
+    await h.verify(o.token);
     return (await h.customer('restaurant/bill', o.token)).coupons;
   };
   await sql(`update restaurant.settings set coupon_from = (now() at time zone 'Asia/Kolkata')::date + 1, coupon_to = null`);
@@ -432,8 +435,9 @@ t('coupon series: owner switches A to B with a limit; each series numbers from 1
   const h = await setup();
   const payBowls = async n => {
     const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'veg-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org' } });
-    const order = await h.customer('razorpay/create-order', o.token);
-    await h.checkoutCallback(o.token, h.rz.pay(order.order));
+    const order = await h.start(o.token);
+    h.cfm.pay(order.order);
+    await h.verify(o.token);
     return (await h.customer('restaurant/bill', o.token)).coupons;
   };
   assert.deepEqual(await payBowls(2), ['A1', 'A2']);
@@ -505,27 +509,25 @@ t('whatsapp updates: only to consented customers, 3 per day, needs AiSensy updat
   const info = await h.adminCall('broadcasts'); assert.equal(info.audience, 2); assert.equal(info.ready, true);
   assert.equal((await h.adminCall('broadcast', { message: 'hi' })).code, 400);
   const r = await h.adminCall('broadcast', { message: 'Sankranti offer today!' }); assert.equal(r.code, 201); assert.equal(r.total, 2);
-  await sql(`update restaurant.consents set revoked_at = now() where recipient = '919123456789'`); // STOP before sending
   await h.settle();
+  assert.equal(h.sent.aisensy.length, 2);
+  // a send still queued when the customer replies STOP is skipped, never sent
+  await sql(`update restaurant.broadcast_sends set status = 'queued', attempts = 0, next_attempt_at = now() where recipient = '919123456789'`);
+  await sql(`update restaurant.consents set revoked_at = now() where recipient = '919123456789'`);
+  await h.scheduled(); await h.settle();
   const sends = await sql(`select recipient, status from restaurant.broadcast_sends order by recipient`);
   assert.deepEqual(sends.rows.map(x => [x.recipient, x.status]), [['919123456789', 'skipped'], ['919876543210', 'sent']]);
-  assert.equal(h.sent.aisensy.length, 1); assert.equal(h.sent.aisensy[0].campaignName, 'teahut_update_api');
+  assert.equal(h.sent.aisensy.length, 2); assert.equal(h.sent.aisensy[0].campaignName, 'teahut_update_api');
   assert.deepEqual(h.sent.aisensy[0].templateParams, ['there', 'Sankranti offer today!']);
   await h.adminCall('broadcast', { message: 'second update' }); await h.adminCall('broadcast', { message: 'third update' });
   assert.equal((await h.adminCall('broadcast', { message: 'fourth update' })).error, 'broadcast_limit');
   const list = await h.adminCall('broadcasts'); assert.equal(list.sent_today, 3); assert.equal(list.items.at(-1).sent, 1);
 });
 
-const CF = { PAYMENT_PROVIDER: 'cashfree', CASHFREE_MODE: 'test', CASHFREE_APP_ID: 'TEST1234567890abcdef', CASHFREE_SECRET_KEY: 'cfsk_ma_test_0123456789abcdef0123456789' };
-async function cfHook(h, type, data, { tamper = false, ts = String(Math.floor(Date.now() / 1000)) } = {}) {
-  const raw = JSON.stringify({ type, data, event_time: new Date().toISOString() });
-  const { createHmac } = await import('node:crypto');
-  const sig = createHmac('sha256', h.env.CASHFREE_SECRET_KEY).update(ts + raw).digest('base64');
-  return h.request('/api/restaurant/cashfree/webhook', { raw: raw + (tamper ? ' ' : ''), headers: { origin: null, 'x-webhook-timestamp': ts, 'x-webhook-signature': sig } });
-}
+const cfHook = (h, type, data, opts) => h.hook(type, data, opts);
 
 t('cashfree: start payment, confirm only from Cashfree, paid once, coupons and receipts as usual', async () => {
-  const h = await setup(CF);
+  const h = await setup();
   const placed = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'chicken-rice-bowl', qty: 1 }], name: 'Ravi', phone: '9876543210', email: 'ravi@example.org' } });
   assert.equal(placed.code, 201); const b = { token: placed.token };
   const start = await h.customer('restaurant/pay/start', b.token);
@@ -552,7 +554,7 @@ t('cashfree: start payment, confirm only from Cashfree, paid once, coupons and r
 });
 
 t('cashfree: webhook alone marks paid; wrong amount is never paid; refunds recorded', async () => {
-  const h = await setup(CF);
+  const h = await setup();
   const b = await h.issue([{ item_id: 1, qty: 1 }]);
   const start = await h.customer('restaurant/pay/start', b.token);
   assert.equal(h.cfm.orders.get(start.order).customer_details.customer_phone, '9999999999'); // walk-in bill without mobile
@@ -570,20 +572,14 @@ t('cashfree: webhook alone marks paid; wrong amount is never paid; refunds recor
   assert.equal(v2.code, 409); assert.notEqual((await h.bill(b2.token)).state, 'paid');
 });
 
-t('cashfree: test keys only in test mode', async () => {
-  const h = await setup({ ...CF, CASHFREE_SECRET_KEY: 'cfsk_ma_prod_0123456789abcdef0123456789' });
-  const b = await h.issue([{ item_id: 1, qty: 1 }]);
-  assert.equal((await h.customer('restaurant/pay/start', b.token)).code, 503);
-  assert.equal(h.cfm.calls.length, 0);
-});
-
 t('coupon rollover: series of 3 roll A1-A3 then B1-B3 up to the total limit', async () => {
   const h = await setup();
   await sql(`update restaurant.settings set coupon_series_size = 3, coupon_limit = 6, coupon_prefix = 'A' where id`);
   const payBowls = async n => {
     const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'veg-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org' } });
-    const order = await h.customer('razorpay/create-order', o.token);
-    await h.checkoutCallback(o.token, h.rz.pay(order.order));
+    const order = await h.start(o.token);
+    h.cfm.pay(order.order);
+    await h.verify(o.token);
     return (await h.customer('restaurant/bill', o.token)).coupons;
   };
   assert.deepEqual(await payBowls(2), ['A1', 'A2']);

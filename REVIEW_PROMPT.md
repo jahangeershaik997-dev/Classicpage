@@ -31,8 +31,7 @@ Pickup only, no delivery. Small volume (tens to hundreds of orders a day).
 - **Payments:** Cashfree Payment Gateway (live, API version 2023-08-01) in `restaurant/lib/cashfree.js`
   and `restaurant/lib/payments.js`: create order, JS SDK checkout modal, `/api/restaurant/pay/verify`
   polling, webhook `/api/restaurant/cashfree/webhook` (HMAC-SHA256 signature, 15-minute replay window),
-  refunds via webhook. Razorpay code is still present (`restaurant/lib/razorpay.js`) behind
-  `PAYMENT_PROVIDER`. Cash bills can be marked paid by staff in admin.
+  refunds via webhook. Razorpay code has been removed. Cash bills can be marked paid by staff in admin.
 - **Customer flow:** menu → order (name, phone, optional email) → bill page with token in URL →
   pay → receipt on screen with automatic PNG download (canvas) and print/PDF.
 - **Coupons:** one coupon per bowl on paid bills above a minimum amount; numbering rolls
@@ -49,7 +48,7 @@ Pickup only, no delivery. Small volume (tens to hundreds of orders a day).
   `restaurant/public/_headers`; allowed hosts check; rate limits; webhook signature checks;
   security-definer SQL with owner/staff checks; constant-time comparisons.
 - **Tests:** `node --test tests/*.mjs`. 38 tests against a local Postgres with mocked Cashfree,
-  Razorpay, AiSensy, Meta, Sheets and SMTP (`tests/helpers/restaurant-harness.mjs`), plus Playwright
+  Cashfree, AiSensy, Meta, Sheets and SMTP (`tests/helpers/restaurant-harness.mjs`), plus Playwright
   page tests.
 - **Deploy:** manual `npx wrangler deploy -c wrangler.restaurant.toml`; migrations applied by hand.
   No CI/CD yet.

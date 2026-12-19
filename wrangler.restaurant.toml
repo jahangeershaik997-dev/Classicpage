@@ -1,7 +1,7 @@
-# Classic Page restaurant Worker. Razorpay is in TEST mode until live keys are set (see HANDOVER.md).
+# Classic Page restaurant Worker. Payments: Cashfree (CASHFREE_MODE below).
 # Deploy only with:  npx wrangler deploy --config wrangler.restaurant.toml
 # It has no public route of its own: the main "classicpage" Worker forwards /restaurant, /admin and
-# the restaurant/Razorpay/WhatsApp APIs to it through the RESTAURANT service binding.
+# the restaurant/WhatsApp APIs to it through the RESTAURANT service binding.
 name = "classicpage-restaurant"
 main = "restaurant/worker.js"
 compatibility_date = "2026-12-13"
@@ -14,14 +14,12 @@ command = "node restaurant/scripts/build-assets.mjs"
 watch_dir = "restaurant/public"
 
 [vars]
-RAZORPAY_MODE = "test"
 ALLOWED_HOSTS = "classicpage.in"
 TEST_NOTIFICATIONS = "disabled"
 # Email each paid order's invoice to the customer (the email they gave) and to the owner mailbox.
 NOTIFICATIONS = "enabled"
 AISENSY_CAMPAIGN = "teahut_receipt_api"  # AiSensy API campaign; key is the secret AISENSY_API_KEY
 AISENSY_UPDATE_CAMPAIGN = "teahut_update_api"  # AiSensy API campaign for WhatsApp updates
-PAYMENT_PROVIDER = "cashfree"  # cashfree or razorpay
 CASHFREE_MODE = "live"  # test or live; secrets CASHFREE_APP_ID and CASHFREE_SECRET_KEY must match the mode
 OWNER_EMAIL = "sheshu@classicpage.in"
 SMTP_USERNAME = "sheshu@classicpage.in"
@@ -33,9 +31,8 @@ SMTP_USERNAME = "sheshu@classicpage.in"
 # `wrangler deploy` fails if any of these is missing on the Worker. Values are set privately with
 # `npx wrangler secret put NAME --config wrangler.restaurant.toml` or in the Cloudflare dashboard.
 required = [
-  "RAZORPAY_KEY_ID",
-  "RAZORPAY_KEY_SECRET",
-  "RAZORPAY_WEBHOOK_SECRET",
+  "CASHFREE_APP_ID",
+  "CASHFREE_SECRET_KEY",
   "RESTAURANT_TEST_DB_URL",
   "RESTAURANT_TEST_DB_SECRET"
 ]

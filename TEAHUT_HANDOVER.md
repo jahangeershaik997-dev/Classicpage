@@ -10,7 +10,7 @@ No passwords or keys are stored in this file or in the repository.
 |---|---|
 | Homepage `/` | Brand, offers box (cards with pictures, side by side on laptops), heading and wording, About us, Contact, footer links, WhatsApp button, announcement bar |
 | Order page `/order` | Choose items (photos, sold-out greyed out), 10% off on 3+ automatically, name/phone/email, then pay |
-| Bill & payment `/teahut#token` | Razorpay Standard Checkout, receipt with coupon numbers on screen and download |
+| Bill & payment `/teahut#token` | Cashfree Checkout (LIVE), receipt with coupon numbers on screen and download |
 | Offer pages `/offer?id=N` | One page per offer: picture, dates, prize and worth, how it works, Order now |
 | Policy pages | `/teahut/terms`, `/teahut/privacy`, `/teahut/refund`, `/teahut/shipping`; text written in the CRM |
 | CRM `/admin` | Sign in with email + 6-digit PIN (Forgot PIN? emails a reset link). Tabs: New bill, Bills (CSV), Reports, Menu (photos, sold out), Taxes & discounts, Restaurant (all site settings + Festival offers), WhatsApp consent |
@@ -21,22 +21,22 @@ No passwords or keys are stored in this file or in the repository.
 
 ### Where things run
 - **Cloudflare Worker `classicpage-restaurant`**: all Tea Hut pages and APIs (code in `restaurant/`, config `wrangler.restaurant.toml`, pages bundled into the code at build time). Cron every 5 minutes: payment reconciliation, email/sheet retries, daily summary.
-- **Cloudflare Worker `classicpage`** (main site worker): forwards `/`, `/order`, `/offer`, `/teahut…`, `/restaurant…`, `/admin…`, `/api/restaurant/…`, `/api/razorpay/…` to the restaurant worker through a service binding. The live copy is newer than `worker.js` in the repo (the repo copy is not in sync).
+- **Cloudflare Worker `classicpage`** (main site worker): forwards `/`, `/order`, `/offer`, `/teahut…`, `/restaurant…`, `/admin…`, `/api/restaurant/…` to the restaurant worker through a service binding. The live copy is newer than `worker.js` in the repo (the repo copy is not in sync).
 - **Supabase project `classicpage`** (ref `yhdlzgtlldkpjbnyqvjl`): schema `restaurant`, all access through `public.rt_*` functions (service role only). Migrations: `restaurant/migrations/` (0100 → 1500, all applied).
-- **Razorpay**: TEST keys. Site shows "TEST — NO REAL PAYMENT".
+- **Payments**: Cashfree LIVE (`CASHFREE_MODE`). Razorpay code was removed in December 2026.
 - **Email**: Titan SMTP as sheshu@classicpage.in.
 
 ### Secrets on `classicpage-restaurant` (names only)
-RESTAURANT_TEST_DB_URL, RESTAURANT_TEST_DB_SECRET, RESTAURANT_TEST_DB_PUBLISHABLE_KEY, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, SMTP_PASSWORD, RESTAURANT_SHEETS_WEBHOOK_URL, RESTAURANT_SHEETS_WEBHOOK_SECRET.
-Vars: RAZORPAY_MODE=test, ALLOWED_HOSTS=classicpage.in, NOTIFICATIONS=enabled, OWNER_EMAIL / SMTP_USERNAME = sheshu@classicpage.in.
+RESTAURANT_TEST_DB_URL, RESTAURANT_TEST_DB_SECRET, RESTAURANT_TEST_DB_PUBLISHABLE_KEY, CASHFREE_APP_ID, CASHFREE_SECRET_KEY, AISENSY_API_KEY, SMTP_PASSWORD, RESTAURANT_SHEETS_WEBHOOK_URL, RESTAURANT_SHEETS_WEBHOOK_SECRET.
+Vars: CASHFREE_MODE=live, ALLOWED_HOSTS=classicpage.in, NOTIFICATIONS=enabled, OWNER_EMAIL / SMTP_USERNAME = sheshu@classicpage.in.
 
 ## To do before / after handover
 
 1. **Emails**: receipt emails failed with SMTP 535 (wrong password). Owner updated SMTP_PASSWORD; CP-17 emails are queued for retry. Confirm they are marked sent (table `restaurant.notifications`). If still 535, enable SMTP/third-party access in Titan.
-2. **Go live with real payments**: owner completes Razorpay KYC, creates LIVE keys, puts them in RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET; then set `RAZORPAY_MODE="live"` in `wrangler.restaurant.toml` and deploy; add Razorpay webhook `https://classicpage.in/api/razorpay/webhook` (events payment.captured, payment.failed, order.paid, refund.processed) with a new secret saved as RAZORPAY_WEBHOOK_SECRET; do one real ₹450 payment.
+2. **Live payments**: done with Cashfree (webhook `https://classicpage.in/api/restaurant/cashfree/webhook`).
 3. **Delete test data** before going live: test bills (CP-1 … CP-17), coupons, test offers; reset coupon series to A from 1. Clear test rows from the Google Sheet.
-4. **Fill real content in CRM**: real address/phone (sample values are showing), about text, policy pages (Razorpay asks for them), real Christmas and Sankranti offers with pictures.
-5. **Security clean-up** (values were pasted in chat): rotate the Razorpay test secret; revoke the Supabase access token that was pasted; change the Sheets SECRET (Apps Script → Project Settings → Script Properties, and the same value in Cloudflare); change production worker plain-text SMTP_PASSWORD / TURNSTILE_SECRET_KEY to secret type.
+4. **Fill real content in CRM**: real address/phone (sample values are showing), about text, policy pages (payment providers ask for them), real Christmas and Sankranti offers with pictures.
+5. **Security clean-up** (values were pasted in chat): delete the old RAZORPAY_* secrets in Cloudflare; revoke the Supabase access token that was pasted; change the Sheets SECRET (Apps Script → Project Settings → Script Properties, and the same value in Cloudflare); change production worker plain-text SMTP_PASSWORD / TURNSTILE_SECRET_KEY to secret type.
 6. **Housekeeping**: delete unused worker `classicpage-restaurant-test`; sync repo `worker.js` with the live `classicpage` worker; decide whether to merge `feat/restaurant-razorpay-test` into `main`.
 7. **Small gaps**: `/order,` and `/teahut.` (links copied with punctuation) 404 because the main worker's forwarding regex does not trim them; Supabase auth `site_url` is still localhost (reset links use the allow-listed `/admin` redirect).
 8. **Google Sheet script update**: re-paste `restaurant/sheets/TeaHutOrders.gs`, run `setup` again, then Deploy → Manage deployments → Edit → New version (adds Paid by and Cash/Online columns).

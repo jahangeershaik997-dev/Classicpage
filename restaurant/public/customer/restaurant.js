@@ -4,7 +4,6 @@ const pay = el('pay'), refresh = el('refresh');
 let LABEL = 'TEST — NO REAL PAYMENT', live = false;
 // Cashfree may send the customer back here without the #token, so the token is kept for this tab only.
 const token = (location.hash.slice(1) || (() => { try { return sessionStorage.getItem('teahut_bill') || ''; } catch { return ''; } })()).toLowerCase();
-let PROVIDER = 'razorpay';
 const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((n || 0) / 100);
 const when = d => d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -107,7 +106,7 @@ async function load() {
   finally { lock(false); }
 }
 
-function loadSDK(src = 'https://checkout.razorpay.com/v1/checkout.js') {
+function loadSDK(src) {
   return sdk ??= new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.src = src;
@@ -118,7 +117,7 @@ function loadSDK(src = 'https://checkout.razorpay.com/v1/checkout.js') {
 }
 
 
-refresh.onclick = async () => { if (PROVIDER === 'cashfree' && bill?.state === 'pending') { lock(true); try { await api('restaurant/pay/verify'); } catch {} lock(false); } await load(); };
+refresh.onclick = async () => { if (bill?.state === 'pending') { lock(true); try { await api('restaurant/pay/verify'); } catch {} lock(false); } await load(); };
 el('print').onclick = () => window.print();
 el('download').onclick = () => {
   if (!bill) return;
@@ -163,38 +162,9 @@ el('download').onclick = () => {
 pay.onclick = async () => {
   if (busy || !bill?.payable) return;
   lock(true);
-  let settled = false;
   const unlock = () => lock(false);
-  try {
-    if (PROVIDER === 'cashfree') return await payCashfree(unlock);
-    await loadSDK();
-    const b = await api('razorpay/create-order');
-    if (!b.order) { show(b); unlock(); return; }
-    message(live ? 'Opening Razorpay checkout…' : 'Opening the Razorpay test checkout…');
-    const widget = new window.Razorpay({
-      key: b.key, order_id: b.order, amount: b.amount_paise, currency: 'INR',
-      name: (b.restaurant && b.restaurant.name) || 'Tea Hut by Classic Page', description: (LABEL ? LABEL + ' · ' : '') + 'Bill ' + b.number,
-      theme: { color: '#b78b40' }, retry: { enabled: false },
-      modal: { ondismiss() { if (settled) return; message('Payment window closed. No payment was taken unless you completed it. Tap "Check payment status" before trying again.'); unlock(); } },
-      handler: async result => {
-        if (settled) return;
-        settled = true;
-        message('Confirming your payment with Razorpay…');
-        try {
-          const v = await api('razorpay/verify-payment', { razorpay_order_id: result.razorpay_order_id,
-            razorpay_payment_id: result.razorpay_payment_id, razorpay_signature: result.razorpay_signature });
-          unlock();
-          if (v.state === 'paid') { await load(); return; }
-          message(v.state === 'failed' ? 'The payment did not go through. You can try again.' : 'Payment is still being confirmed. Tap "Check payment status" in a minute.', v.state === 'failed' ? 'bad' : '');
-        } catch (e) { unlock(); message(e.message || 'We could not confirm the payment yet. Tap "Check payment status" before paying again.', 'bad'); }
-      }
-    });
-    widget.on('payment.failed', response => {
-      if (settled) return;
-      message('Payment attempt failed' + (response?.error?.description ? ': ' + response.error.description : '') + '. You can try again.', 'bad');
-    });
-    widget.open();
-  } catch (e) { unlock(); message(e.message || 'Could not open checkout. Check the payment status before trying again.', 'bad'); }
+  try { await payCashfree(unlock); }
+  catch (e) { unlock(); message(e.message || 'Could not open checkout. Check the payment status before trying again.', 'bad'); }
 };
 
 // Cashfree: open its payment window, then ask our server to confirm with Cashfree (the window's answer is only a hint).
@@ -231,14 +201,14 @@ else modeThenLoad();
 
 // Live mode removes every test label; until the Worker confirms it, the page keeps them.
 async function modeThenLoad() {
-  try { const c = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json(); live = c.mode === 'live'; PROVIDER = c.provider === 'cashfree' ? 'cashfree' : 'razorpay'; } catch {}
+  try { const c = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json(); live = c.mode === 'live'; } catch {}
   if (live) {
     LABEL = '';
     document.querySelectorAll('.testonly').forEach(e => e.remove());
     document.querySelectorAll('.liveonly').forEach(e => { e.hidden = false; });
   }
   if (!location.hash && token) history.replaceState(null, '', location.pathname + '#' + token);
-  if (PROVIDER === 'cashfree' && /[?&]cf_return\b/.test(location.search || '')) {
+  if (/[?&]cf_return\b/.test(location.search || '')) {
     history.replaceState(null, '', location.pathname + '#' + token); message('Confirming your payment…'); await confirmCashfree('done'); return;
   }
   await load();

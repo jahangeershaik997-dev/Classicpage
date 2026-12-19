@@ -229,7 +229,7 @@ async function openBill(id) {
   <tr><td><b>Total</b></td><td><b>${money(b.amount_paise)}</b></td></tr>${b.refunded_paise ? `<tr><td>Refunded</td><td>${money(b.refunded_paise)}</td></tr>` : ''}</table>
   ${b.pay_method === 'cash' ? `<p><span class="chip paid">💵 Paid in cash</span>${b.cash_received_paise != null ? ' · received ' + money(b.cash_received_paise) + ' · change ' + money(b.cash_received_paise - b.amount_paise) : ''}</p>` : ''}
   <h2>Payments</h2>${b.payments.map(p => `<p class="small"><span class="chip ${esc(p.status)}">${esc(p.status)}</span> ${esc(p.payment_id)} · ${money(p.amount_paise)} · ${esc(p.method || '')} ${p.error_description ? '· ' + esc(p.error_description) : ''}</p>`).join('') || '<p class="muted small">None yet.</p>'}
-  <h2>Refunds</h2>${b.refunds.map(r => `<p class="small"><span class="chip ${esc(r.status === 'processed' ? 'refunded' : r.status)}">${esc(r.status)}</span> ${esc(r.refund_id)} · ${money(r.amount_paise)}</p>`).join('') || '<p class="muted small">None. Refunds are issued from the Razorpay dashboard and tracked here automatically.</p>'}
+  <h2>Refunds</h2>${b.refunds.map(r => `<p class="small"><span class="chip ${esc(r.status === 'processed' ? 'refunded' : r.status)}">${esc(r.status)}</span> ${esc(r.refund_id)} · ${money(r.amount_paise)}</p>`).join('') || '<p class="muted small">None. Refunds are issued from the Cashfree dashboard and tracked here automatically.</p>'}
   <h2>Receipts</h2>${b.notifications.map(n => `<p class="small"><span class="chip ${esc(n.status)}">${esc(n.status)}</span> ${esc(n.kind.replace('_', ' '))} · ${esc(n.channel)} → ${esc(n.role)} ${esc(n.recipient)} · tries ${n.attempts}${n.last_error ? ' · ' + esc(n.last_error) : ''} ${['failed', 'dead'].includes(n.status) ? `<button class="ghost small" data-retry="${n.id}" type="button">Retry</button>` : ''}</p>`).join('') || '<p class="muted small">None.</p>'}
   <h2>Activity</h2><div class="small muted">${b.events.map(e => `${when(e.at)} · ${esc(e.source)} · ${esc(e.type)} · ${esc(e.outcome || '')}`).join('<br>')}</div>
   <div class="actions" style="margin-top:16px">${unpaid && !b.revoked_at ? `<button data-reissue="${b.id}" type="button">New private link + QR</button><button class="ghost" data-revoke="${b.id}" type="button">Cancel bill</button>` : ''}
@@ -327,7 +327,7 @@ function wire() {
         await api('bill/revoke', { id: d.revoke, reason }); note('Bill cancelled.'); $('detail').close(); loadBills(); }
       else if (d.reissue) { const r = await api('bill/reissue', { id: d.reissue, valid_minutes: num($('validity').value) });
         $('detail').close(); tab('new'); showIssued(r); note('New link created. The previous link no longer works.'); }
-      else if (d.resolve) { await api('bill/resolve', { id: d.resolve, note: prompt('Resolution note (e.g. refunded in Razorpay)') || '' }); $('detail').close(); loadBills(); }
+      else if (d.resolve) { await api('bill/resolve', { id: d.resolve, note: prompt('Resolution note (e.g. refunded in Cashfree)') || '' }); $('detail').close(); loadBills(); }
       else if ('receipt' in d) receiptDownload(JSON.parse($('detailBody').dataset.bill));
       else if (d.editItem) { const i = catalog.items.find(x => String(x.id) === d.editItem); fill($('itemForm'), { ...i, price: (i.price_paise / 100).toFixed(2), active: String(i.active) }); $('itemForm').sku.readOnly = true;
         $('itemFormTitle').textContent = 'Editing: ' + i.name; $('itemForm').scrollIntoView({ behavior: 'smooth' }); }
