@@ -15,7 +15,7 @@ function page(bill) {
     fetch: async path => { calls.push(path); const body = path.includes('create-order') ? { ...bill, order: 'order_1', key: 'rzp_test_x' } : bill;
       return new Response(JSON.stringify(body), { status: 200 }); } };
   context.window.Razorpay = class { constructor(o) { options = o; } open() {} on(_, fn) { failHandler = fn; } };
-  vm.runInNewContext(readFileSync(new URL('../restaurant/public/restaurant.js', import.meta.url), 'utf8'), context);
+  vm.runInNewContext(readFileSync(new URL('../restaurant/public/customer/restaurant.js', import.meta.url), 'utf8'), context);
   return { el, calls, opts: () => options, fail: r => failHandler(r) };
 }
 const bill = { number: 'TEST-7', status: 'open', state: 'open', payable: true, created_at: new Date().toISOString(), tax_inclusive: true,

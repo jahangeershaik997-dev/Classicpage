@@ -1,14 +1,20 @@
 // Bundles restaurant/public into a module so the Worker serves its pages itself
 // (no separate static-asset upload). Run automatically by wrangler's [build] step.
+// Files live in public/admin, public/customer and public/shared, but are served by file name only
+// (public/customer/home.html -> /home.html), so the folders never change any web address.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 const dir = new URL('../public/', import.meta.url).pathname;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const files = {};
-for (const name of readdirSync(dir)) {
-  const type = types[extname(name)];
-  if (type) files['/' + name] = { type, body: readFileSync(join(dir, name), 'utf8') };
+for (const folder of ['admin', 'customer', 'shared']) {
+  for (const name of readdirSync(join(dir, folder))) {
+    const type = types[extname(name)];
+    if (!type) continue;
+    if (files['/' + name]) throw new Error('Two files are both called ' + name + ': rename one.');
+    files['/' + name] = { type, body: readFileSync(join(dir, folder, name), 'utf8') };
+  }
 }
 // Security headers come from public/_headers (its single "/*" block).
 const headers = {};

@@ -1,3 +1,5 @@
+> **Start with `/TEAHUT_START_HERE.md`** for a plain-English map. Parts of this file are older notes from the test phase.
+
 # Classic Page restaurant sandbox (TEST — NO REAL PAYMENT)
 
 An isolated Cloudflare Worker (`classicpage-restaurant-test`) for itemised restaurant food bills paid through
