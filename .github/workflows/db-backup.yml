@@ -11,6 +11,9 @@ on:
   schedule:
     - cron: '17 21 * * 0'   # Sundays 21:17 UTC = Monday 02:47 India
   workflow_dispatch:
+  push:                     # also runs when this file changes, so a change is tested at once
+    branches: [feat/restaurant-razorpay-test]
+    paths: ['.github/workflows/db-backup.yml']
 
 permissions:
   contents: read
