@@ -21,6 +21,8 @@ TEST_NOTIFICATIONS = "disabled"
 NOTIFICATIONS = "enabled"
 AISENSY_CAMPAIGN = "teahut_receipt_api"  # AiSensy API campaign; key is the secret AISENSY_API_KEY
 AISENSY_UPDATE_CAMPAIGN = "teahut_update_api"  # AiSensy API campaign for WhatsApp updates
+PAYMENT_PROVIDER = "cashfree"  # cashfree or razorpay
+CASHFREE_MODE = "test"  # test or live; secrets CASHFREE_APP_ID and CASHFREE_SECRET_KEY must match the mode
 OWNER_EMAIL = "sheshu@classicpage.in"
 SMTP_USERNAME = "sheshu@classicpage.in"
 # Set as plain vars in the dashboard (not secret) when ready:

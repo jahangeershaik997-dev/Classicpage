@@ -2,7 +2,9 @@
 const el = id => document.getElementById(id);
 const pay = el('pay'), refresh = el('refresh');
 let LABEL = 'TEST — NO REAL PAYMENT', live = false;
-const token = location.hash.slice(1).toLowerCase();
+// Cashfree may send the customer back here without the #token, so the token is kept for this tab only.
+const token = (location.hash.slice(1) || (() => { try { return sessionStorage.getItem('teahut_bill') || ''; } catch { return ''; } })()).toLowerCase();
+let PROVIDER = 'razorpay';
 const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((n || 0) / 100);
 const when = d => d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -99,10 +101,10 @@ async function load() {
   finally { lock(false); }
 }
 
-function loadSDK() {
+function loadSDK(src = 'https://checkout.razorpay.com/v1/checkout.js') {
   return sdk ??= new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.src = src;
     script.onload = resolve;
     script.onerror = () => { sdk = null; reject(Object.assign(Error(), { message: 'The payment window could not load. Check your connection and try again.' })); };
     document.head.append(script);
@@ -110,7 +112,7 @@ function loadSDK() {
 }
 
 
-refresh.onclick = load;
+refresh.onclick = async () => { if (PROVIDER === 'cashfree' && bill?.state === 'pending') { lock(true); try { await api('restaurant/pay/verify'); } catch {} lock(false); } await load(); };
 el('print').onclick = () => window.print();
 el('download').onclick = () => {
   if (!bill) return;
@@ -158,6 +160,7 @@ pay.onclick = async () => {
   let settled = false;
   const unlock = () => lock(false);
   try {
+    if (PROVIDER === 'cashfree') return await payCashfree(unlock);
     await loadSDK();
     const b = await api('razorpay/create-order');
     if (!b.order) { show(b); unlock(); return; }
@@ -188,16 +191,49 @@ pay.onclick = async () => {
   } catch (e) { unlock(); message(e.message || 'Could not open checkout. Check the payment status before trying again.', 'bad'); }
 };
 
+// Cashfree: open its payment window, then ask our server to confirm with Cashfree (the window's answer is only a hint).
+async function payCashfree(unlock) {
+  const b = await api('restaurant/pay/start');
+  if (!b.session) { show(b); unlock(); return; }
+  try { sessionStorage.setItem('teahut_bill', token); } catch {}
+  await loadSDK('https://sdk.cashfree.com/js/v3/cashfree.js');
+  message(live ? 'Opening secure payment…' : 'Opening the Cashfree test payment…');
+  const result = await window.Cashfree({ mode: b.cf_mode }).checkout({ paymentSessionId: b.session, redirectTarget: '_modal' });
+  message('Confirming your payment…');
+  await confirmCashfree(result?.error && !result?.paymentDetails ? 'closed' : 'done');
+  unlock();
+}
+
+async function confirmCashfree(how) {
+  for (let i = 0; i < 4; i++) {
+    try {
+      const v = await api('restaurant/pay/verify');
+      if (v.state === 'paid') { await load(); return true; }
+      if (v.state === 'failed') { await load(); message('The payment did not go through. You can try again.', 'bad'); return false; }
+    } catch {}
+    if (how === 'closed') break;
+    await new Promise(r => setTimeout(r, 2500));
+  }
+  await load();
+  if (!['paid'].includes(bill?.status)) message(how === 'closed' ? 'Payment window closed. No payment was taken unless you completed it. Tap "Check payment status" before trying again.'
+    : 'Payment is still being confirmed. Tap "Check payment status" in a minute.');
+  return false;
+}
+
 if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(token)) message('Please open the private bill link you received from the restaurant.', 'bad');
 else modeThenLoad();
 
 // Live mode removes every test label; until the Worker confirms it, the page keeps them.
 async function modeThenLoad() {
-  try { live = (await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json()).mode === 'live'; } catch {}
+  try { const c = await (await fetch('/api/restaurant/config', { cache: 'no-store' })).json(); live = c.mode === 'live'; PROVIDER = c.provider === 'cashfree' ? 'cashfree' : 'razorpay'; } catch {}
   if (live) {
     LABEL = '';
     document.querySelectorAll('.testonly').forEach(e => e.remove());
     document.querySelectorAll('.liveonly').forEach(e => { e.hidden = false; });
+  }
+  if (!location.hash && token) history.replaceState(null, '', location.pathname + '#' + token);
+  if (PROVIDER === 'cashfree' && /[?&]cf_return\b/.test(location.search || '')) {
+    history.replaceState(null, '', location.pathname + '#' + token); message('Confirming your payment…'); await confirmCashfree('done'); return;
   }
   await load();
   // Coming straight from the order page: open the payment window once.

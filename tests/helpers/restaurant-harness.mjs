@@ -102,6 +102,10 @@ export async function setup(overrides = {}) {
     rz.refunds.set(r.id, r); return r;
   };
   const sent = { mail: [], wa: [], sheets: [] };
+  const cfm = { orders: new Map(), payments: new Map(), refunds: new Map(), calls: [], n: 0 };
+  cfm.pay = (order, status = 'SUCCESS', amount) => { const p = { cf_payment_id: 5000 + (++cfm.n), order_id: order, payment_status: status,
+    payment_amount: amount ?? cfm.orders.get(order).order_amount, payment_currency: 'INR', payment_group: 'upi' };
+    cfm.payments.set(order, [...(cfm.payments.get(order) || []), p]); return p; };
   const db = { fail: null };
   const tokens = { 'owner-access-token-0123456789': OWNER, 'stranger-access-token-0123456789': STRANGER };
 
@@ -118,6 +122,22 @@ export async function setup(overrides = {}) {
       if (db.fail === 'error') return Response.json({ message: 'boom' }, { status: 500 });
       if (init.headers?.apikey !== env.RESTAURANT_TEST_DB_SECRET) return Response.json({ message: 'bad key' }, { status: 401 });
       return rpcShim(url.pathname.split('/').pop(), body || {});
+    }
+    if (url.origin === 'https://sandbox.cashfree.com' || url.origin === 'https://api.cashfree.com') {
+      if (url.origin !== 'https://sandbox.cashfree.com') throw new Error('LIVE CASHFREE USED IN TEST');
+      if (init.headers?.['x-client-secret'] !== env.CASHFREE_SECRET_KEY || init.headers?.['x-api-version'] !== '2023-08-01') return Response.json({ code: 'auth' }, { status: 401 });
+      const path = url.pathname.replace('/pg/', ''); cfm.calls.push(method + ' ' + path);
+      if (method === 'POST' && path === 'orders') {
+        if (cfm.orders.has(body.order_id)) return Response.json({ code: 'order_already_exists' }, { status: 409 });
+        const o = { order_id: body.order_id, order_amount: body.order_amount, order_currency: body.order_currency, order_status: 'ACTIVE',
+          payment_session_id: 'session_' + body.order_id, customer_details: body.customer_details, order_meta: body.order_meta };
+        cfm.orders.set(o.order_id, o); return Response.json(o);
+      }
+      let m;
+      if ((m = path.match(/^orders\/([\w]+)$/))) return cfm.orders.has(m[1]) ? Response.json(cfm.orders.get(m[1])) : Response.json({}, { status: 404 });
+      if ((m = path.match(/^orders\/([\w]+)\/payments$/))) return Response.json(cfm.payments.get(m[1]) || []);
+      if ((m = path.match(/^orders\/([\w]+)\/refunds$/))) return Response.json(cfm.refunds.get(m[1]) || []);
+      return Response.json({}, { status: 400 });
     }
     if (url.origin === 'https://api.razorpay.com') {
       const path = url.pathname.replace('/v1/', '');
@@ -184,6 +204,6 @@ export async function setup(overrides = {}) {
       'x-razorpay-signature': sign(secret || env.RAZORPAY_WEBHOOK_SECRET || 'unset', raw), 'x-razorpay-event-id': eventId } });
   }
   const bill = async token => (await sql(`select * from restaurant.bills where token_hash = encode(sha256(convert_to($1,'UTF8')),'hex')`, [token])).rows[0];
-  return { app, env, ctx, settle, request, adminCall, issue, customer, checkoutCallback, hook, rz, sent, db, bill,
+  return { app, env, ctx, settle, request, adminCall, issue, customer, checkoutCallback, hook, rz, cfm, sent, db, bill,
     setMail: v => { mailResult = v; }, scheduled: () => app.scheduled({}, env, ctx) };
 }

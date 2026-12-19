@@ -6,9 +6,21 @@ export const DB_TIMEOUT_MS = 8000;
 export const SEND_TIMEOUT_MS = 15000;
 
 // RAZORPAY_MODE ("test" or "live") must match the key: a test key can never run as live, or the reverse.
-export const paymentMode = env => env.RAZORPAY_MODE === 'live' ? 'live' : 'test';
+// Which payment gateway takes customer payments: 'cashfree' or (default) 'razorpay'.
+export const paymentProvider = env => env.PAYMENT_PROVIDER === 'cashfree' ? 'cashfree' : 'razorpay';
+export const paymentMode = env => paymentProvider(env) === 'cashfree' ? (env.CASHFREE_MODE === 'live' ? 'live' : 'test')
+  : env.RAZORPAY_MODE === 'live' ? 'live' : 'test';
+
+// Test keys only work in test mode and live keys only in live mode, so a mix-up cannot take real money by accident.
+export function cashfreeConfigured(env) {
+  const mode = env.CASHFREE_MODE;
+  return (mode === 'test' || mode === 'live') && typeof env.CASHFREE_APP_ID === 'string' && /^[A-Za-z0-9]{10,80}$/.test(env.CASHFREE_APP_ID) &&
+    typeof env.CASHFREE_SECRET_KEY === 'string' && env.CASHFREE_SECRET_KEY.startsWith(mode === 'live' ? 'cfsk_ma_prod_' : 'cfsk_ma_test_') &&
+    env.CASHFREE_SECRET_KEY.length >= 24;
+}
 
 export function requirePaymentConfig(env) {
+  if (paymentProvider(env) === 'cashfree') { if (!(cashfreeConfigured(env) && requireDbConfig(env, false))) fail('not_configured', 503); return; }
   const mode = env.RAZORPAY_MODE;
   const ok = (mode === 'test' || mode === 'live') &&
     new RegExp('^rzp_' + mode + '_[A-Za-z0-9]+$').test(env.RAZORPAY_KEY_ID || '') &&

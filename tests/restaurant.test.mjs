@@ -515,3 +515,64 @@ t('whatsapp updates: only to consented customers, 3 per day, needs AiSensy updat
   assert.equal((await h.adminCall('broadcast', { message: 'fourth update' })).error, 'broadcast_limit');
   const list = await h.adminCall('broadcasts'); assert.equal(list.sent_today, 3); assert.equal(list.items.at(-1).sent, 1);
 });
+
+const CF = { PAYMENT_PROVIDER: 'cashfree', CASHFREE_MODE: 'test', CASHFREE_APP_ID: 'TEST1234567890abcdef', CASHFREE_SECRET_KEY: 'cfsk_ma_test_0123456789abcdef0123456789' };
+async function cfHook(h, type, data, { tamper = false, ts = String(Math.floor(Date.now() / 1000)) } = {}) {
+  const raw = JSON.stringify({ type, data, event_time: new Date().toISOString() });
+  const { createHmac } = await import('node:crypto');
+  const sig = createHmac('sha256', h.env.CASHFREE_SECRET_KEY).update(ts + raw).digest('base64');
+  return h.request('/api/restaurant/cashfree/webhook', { raw: raw + (tamper ? ' ' : ''), headers: { origin: null, 'x-webhook-timestamp': ts, 'x-webhook-signature': sig } });
+}
+
+t('cashfree: start payment, confirm only from Cashfree, paid once, coupons and receipts as usual', async () => {
+  const h = await setup(CF);
+  const placed = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'chicken-rice-bowl', qty: 1 }], name: 'Ravi', phone: '9876543210', email: 'ravi@example.org' } });
+  assert.equal(placed.code, 201); const b = { token: placed.token };
+  const start = await h.customer('restaurant/pay/start', b.token);
+  assert.equal(start.code, 200); assert.equal(start.provider, 'cashfree'); assert.equal(start.cf_mode, 'sandbox');
+  assert.match(start.order, /^order_CF[0-9a-f]{32}A1$/); assert.equal(start.session, 'session_' + start.order);
+  const o = h.cfm.orders.get(start.order);
+  assert.equal(o.order_amount, 450); assert.equal(o.customer_details.customer_phone, '9876543210');
+  assert.equal(o.order_meta.return_url, 'https://restaurant-test.classicpage.in/teahut?cf_return=1');
+  // Asking again gives the same order, not a second one.
+  const again = await h.customer('restaurant/pay/start', b.token); assert.equal(again.order, start.order);
+  assert.equal(h.cfm.calls.filter(c => c === 'POST orders').length, 1);
+  // Nothing paid yet: verify keeps it pending.
+  assert.equal((await h.customer('restaurant/pay/verify', b.token)).state, 'pending');
+  // A dropped attempt, then a successful one.
+  h.cfm.pay(start.order, 'USER_DROPPED'); const p = h.cfm.pay(start.order, 'SUCCESS');
+  const v = await h.customer('restaurant/pay/verify', b.token); assert.equal(v.state, 'paid');
+  const row = await h.bill(b.token); assert.equal(row.state, 'paid'); assert.equal(row.payment_id, 'pay_CF' + p.cf_payment_id);
+  // The webhook later is harmless; a tampered one is refused.
+  assert.equal((await cfHook(h, 'PAYMENT_SUCCESS_WEBHOOK', { order: { order_id: start.order }, payment: { cf_payment_id: p.cf_payment_id } }, { tamper: true })).code, 401);
+  const w = await cfHook(h, 'PAYMENT_SUCCESS_WEBHOOK', { order: { order_id: start.order }, payment: { cf_payment_id: p.cf_payment_id } });
+  assert.equal(w.code, 200); assert.equal(w.outcome, 'already_paid');
+  // Old timestamp (replay) is refused.
+  assert.equal((await cfHook(h, 'PAYMENT_SUCCESS_WEBHOOK', { order: { order_id: start.order } }, { ts: String(Math.floor(Date.now() / 1000) - 3600) })).code, 401);
+});
+
+t('cashfree: webhook alone marks paid; wrong amount is never paid; refunds recorded', async () => {
+  const h = await setup(CF);
+  const b = await h.issue([{ item_id: 1, qty: 1 }]);
+  const start = await h.customer('restaurant/pay/start', b.token);
+  assert.equal(h.cfm.orders.get(start.order).customer_details.customer_phone, '9999999999'); // walk-in bill without mobile
+  const p = h.cfm.pay(start.order, 'SUCCESS');
+  const w = await cfHook(h, 'PAYMENT_SUCCESS_WEBHOOK', { order: { order_id: start.order }, payment: { cf_payment_id: p.cf_payment_id } });
+  assert.equal(w.outcome, 'paid'); assert.equal((await h.bill(b.token)).state, 'paid');
+  h.cfm.refunds.set(start.order, [{ cf_refund_id: 777, refund_id: 'r1', cf_payment_id: p.cf_payment_id, order_id: start.order, refund_amount: 450, refund_status: 'SUCCESS' }]);
+  const rf = await cfHook(h, 'REFUND_STATUS_WEBHOOK', { refund: { cf_refund_id: 777, cf_payment_id: p.cf_payment_id, order_id: start.order } });
+  assert.equal(rf.code, 200); assert.equal((await h.customer('restaurant/bill', b.token)).status, 'refunded');
+
+  const b2 = await h.issue([{ item_id: 1, qty: 1 }]);
+  const s2 = await h.customer('restaurant/pay/start', b2.token);
+  h.cfm.pay(s2.order, 'SUCCESS', 1);
+  const v2 = await h.customer('restaurant/pay/verify', b2.token);
+  assert.equal(v2.code, 409); assert.notEqual((await h.bill(b2.token)).state, 'paid');
+});
+
+t('cashfree: test keys only in test mode', async () => {
+  const h = await setup({ ...CF, CASHFREE_SECRET_KEY: 'cfsk_ma_prod_0123456789abcdef0123456789' });
+  const b = await h.issue([{ item_id: 1, qty: 1 }]);
+  assert.equal((await h.customer('restaurant/pay/start', b.token)).code, 503);
+  assert.equal(h.cfm.calls.length, 0);
+});

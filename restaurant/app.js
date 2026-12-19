@@ -1,13 +1,14 @@
 import { check, errorReply, fail, parseJson, readBody, reply } from './lib/http.js';
-import { aisensyConfigured, checkHost, checkJson, checkOrigin, paymentMode, rateLimit, requireDbConfig, requirePaymentConfig } from './lib/config.js';
-import { createOrder, placeOrder, readBill, readMenu, reconcile, verifyPayment, webhook } from './lib/payments.js';
+import { aisensyConfigured, paymentProvider, checkHost, checkJson, checkOrigin, paymentMode, rateLimit, requireDbConfig, requirePaymentConfig } from './lib/config.js';
+import { cashfreeWebhook, createOrder, placeOrder, readBill, readMenu, reconcile, verifyCashfree, verifyPayment, webhook } from './lib/payments.js';
 import { processOutbox, processBroadcasts } from './lib/notify.js';
 import { whatsappWebhook } from './lib/whatsapp.js';
 import { admin } from './lib/admin.js';
 import { rpc } from './lib/db.js';
 import { dailySummary } from './lib/summary.js';
 
-const CUSTOMER = { '/api/restaurant/menu': readMenu, '/api/restaurant/order': placeOrder, '/api/restaurant/bill': readBill, '/api/razorpay/create-order': createOrder, '/api/razorpay/verify-payment': verifyPayment };
+const CUSTOMER = { '/api/restaurant/menu': readMenu, '/api/restaurant/order': placeOrder, '/api/restaurant/bill': readBill, '/api/razorpay/create-order': createOrder, '/api/razorpay/verify-payment': verifyPayment,
+  '/api/restaurant/pay/start': createOrder, '/api/restaurant/pay/verify': verifyCashfree };
 
 // deps: { sendMail(env, message) } — injected so tests never open sockets.
 export function createApp(deps) {
@@ -21,7 +22,7 @@ export function createApp(deps) {
         const route = url.pathname;
         if (route === '/api/restaurant/config') {
           requireDbConfig(env);
-          return reply({ supabase_url: env.RESTAURANT_TEST_DB_URL, publishable_key: env.RESTAURANT_TEST_DB_PUBLISHABLE_KEY || null, mode: paymentMode(env), whatsapp: env.NOTIFICATIONS === 'enabled' && aisensyConfigured(env) });
+          return reply({ supabase_url: env.RESTAURANT_TEST_DB_URL, publishable_key: env.RESTAURANT_TEST_DB_PUBLISHABLE_KEY || null, mode: paymentMode(env), provider: paymentProvider(env), whatsapp: env.NOTIFICATIONS === 'enabled' && aisensyConfigured(env) });
         }
         if (route === '/api/whatsapp/webhook') {
           requireDbConfig(env);
@@ -35,6 +36,12 @@ export function createApp(deps) {
           if (request.method === 'POST') { checkOrigin(request, url); checkJson(request); data = parseJson(await readBody(request, /\/(offer|site|item)\/image$/.test(route) ? 900000 : undefined)); }
           else if (request.headers.get('origin')) checkOrigin(request, url);
           return await admin(env, request, url, data, d);
+        }
+        if (route === '/api/restaurant/cashfree/webhook') {
+          check(request.method === 'POST', 'method_not_allowed', 405);
+          requirePaymentConfig(env);
+          check(paymentProvider(env) === 'cashfree', 'not_found', 404);
+          return await cashfreeWebhook(env, request, await readBody(request), ctx, d);
         }
         if (route === '/api/razorpay/webhook') {
           check(request.method === 'POST', 'method_not_allowed', 405);
@@ -68,7 +75,7 @@ export function createApp(deps) {
         const ip = request.headers.get('cf-connecting-ip') || 'unknown';
         await rateLimit(env.RL_CUSTOMER, (route === '/api/restaurant/bill' || route === '/api/restaurant/menu' ? 'read:' : route === '/api/restaurant/order' ? 'order:' : 'pay:') + ip);
         const data = parseJson(await readBody(request));
-        return await handler(env, data, ctx, d);
+        return await handler(env, data, ctx, d, request);
       } catch (e) {
         return errorReply(e);
       }
