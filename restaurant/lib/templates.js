@@ -1,6 +1,6 @@
 import { TEST_LABEL } from './http.js';
 
-export const money = p => 'INR ' + (Number(p || 0) / 100).toFixed(2);
+export const money = p => '₹' + (Number(p || 0) / 100).toFixed(2);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ist = d => d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) + ' IST' : '';
 
@@ -42,21 +42,31 @@ export const receiptText = n => lines(n).join('\r\n');
 
 export function receiptHtml(n) {
   const b = n.bill, r = b.restaurant || {};
-  const row = (k, v, strong) => `<tr><td style="padding:6px 0;color:#bcb6ab">${esc(k)}</td><td style="padding:6px 0;text-align:right;${strong ? 'color:#f7d692;font-size:18px;font-weight:600' : 'color:#f6f1e9'}">${esc(v)}</td></tr>`;
-  const items = (b.items || []).map(i => `<tr><td style="padding:8px 0;border-bottom:1px solid #2b2b2b">${esc(i.qty)} × ${esc(i.name)}</td><td style="padding:8px 0;border-bottom:1px solid #2b2b2b;text-align:right">${esc(money(i.amount))}</td></tr>`).join('');
+  const td = 'padding:7px 0;font-size:15px;color:#111';
+  const row = (k, v, o = '') => `<tr><td style="${td};${o}">${esc(k)}</td><td style="${td};text-align:right;${o}">${esc(v)}</td></tr>`;
+  const rule = '<tr><td colspan="2" style="padding:6px 0"><div style="border-top:1px solid #ddd"></div></td></tr>';
+  const head = { payment_confirmation: ['PAYMENT SUCCESSFUL', '#1b7f3b'], refund_confirmation: ['REFUND PROCESSED', '#1b5fa8'],
+    payment_failure: ['PAYMENT NOT COMPLETED', '#b00020'] }[n.kind] || ['BILL UPDATE', '#111'];
+  const coupons = b.coupons?.length ? b.coupons.join(', ') : '—';
+  const items = (b.items || []).map(i => row(`${i.qty} × ${i.name}`, money(i.amount))).join('');
   const taxes = (b.tax_lines || []).map(t => row(`${t.name} ${(t.rate_bp / 100).toFixed(2)}%${b.tax_inclusive ? ' (included)' : ''}`, money(t.amount))).join('');
   const extra = n.kind === 'refund_confirmation' ? row('Refund ' + (n.refund_id || ''), money(n.refund_amount)) + row('Total refunded', money(b.refunded_paise))
-    : n.kind === 'payment_failure' ? `<tr><td colspan="2" style="padding:10px 0;color:#f0a4a4">A payment attempt failed. The bill is still unpaid.</td></tr>` : '';
-  return `<!doctype html><html><body style="margin:0;background:#090a0c;font-family:Arial,sans-serif;color:#f6f1e9">
-<table role="presentation" width="100%" style="background:#090a0c;padding:24px 0"><tr><td align="center">
-<table role="presentation" width="560" style="max-width:560px;width:100%;background:#141518;border:1px solid #51442c;border-radius:14px;padding:24px">
-<tr><td style="text-align:center;color:#edce90;letter-spacing:4px;font-family:Georgia,serif">${esc(r.restaurant_name || r.name || 'RESTAURANT')}</td></tr>
-${n.live ? '' : `<tr><td style="text-align:center;padding:8px;background:#3a2a12;color:#ffd98a;font-weight:bold;border-radius:6px;margin:12px 0">${TEST_LABEL}</td></tr>`}
-<tr><td style="padding-top:14px"><h1 style="font-family:Georgia,serif;font-weight:normal;margin:0 0 4px">${esc(TITLES[n.kind]?.[n.role] || 'Bill update')}</h1>
-<div style="color:#ecd09a;font-size:13px">Bill ${esc(b.number)} · ${esc(ist(b.created_at))}</div>${b.coupons?.length ? `<div style="margin-top:10px;font-size:18px;color:#f7d692">${b.coupons.length > 1 ? 'Coupons' : 'Coupon'} <b>${esc(b.coupons.join(', '))}</b></div>` : ''}${b.customer_name ? `<div style="color:#bcb6ab;font-size:13px">Customer ${esc(b.customer_name)}</div>` : ''}</td></tr>
-<tr><td><table width="100%" style="margin-top:16px;border-collapse:collapse;font-size:14px">${items}</table>
-<table width="100%" style="margin-top:12px;font-size:14px">${row('Subtotal', money(b.subtotal))}${b.discount ? row('Discount' + (b.discount_name ? ' (' + b.discount_name + ')' : ''), '-' + money(b.discount)) : ''}${taxes}${row('Total', money(b.amount_paise), true)}${b.payment ? row(n.live ? 'Payment' : 'Test payment', b.payment) : ''}${extra}</table></td></tr>
-<tr><td style="padding-top:16px;font-size:12px;color:#9a948a">${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}<br>${esc([r.support_email, r.phone].filter(Boolean).join(' · '))}<br>${esc(r.footer || '')}${n.live ? '' : `<br><strong style="color:#ffd98a">${TEST_LABEL}</strong>`}</td></tr>
+    : n.kind === 'payment_failure' ? `<tr><td colspan="2" style="${td};color:#b00020">A payment attempt failed. The bill is still unpaid.</td></tr>` : '';
+  const contact = [r.support_email, r.phone].filter(Boolean).join(' · ');
+  return `<!doctype html><html><body style="margin:0;background:#f2f2f2;font-family:Arial,Helvetica,sans-serif">
+<table role="presentation" width="100%" style="background:#f2f2f2;padding:24px 0"><tr><td align="center">
+<table role="presentation" width="520" style="max-width:520px;width:100%;background:#fff;border-radius:12px;padding:28px">
+<tr><td colspan="2" style="font-size:26px;font-weight:bold;color:#111">${esc(r.restaurant_name || r.name || 'Tea Hut by Classic Page')}</td></tr>
+${n.live ? '' : `<tr><td colspan="2" style="padding-top:6px;font-weight:bold;color:#b00020">${TEST_LABEL}</td></tr>`}
+<tr><td colspan="2" style="padding:10px 0 14px;font-size:18px;font-weight:bold;color:${head[1]}">${head[0]}</td></tr>
+${row(b.coupons?.length > 1 ? 'Coupon Nos.' : 'Coupon No.', coupons, 'font-weight:bold;font-size:18px')}
+${row('Bill No.', b.number)}${row('Customer Name', b.customer_name || '—')}${row('Paid On', b.paid_at ? ist(b.paid_at) : '—')}
+${row('Customer Mobile', b.phone_masked || '—')}${b.payment ? row('Payment ID', b.payment) : ''}
+${rule}${items}${row('Subtotal', money(b.subtotal))}${b.discount ? row('Discount' + (b.discount_name ? ' (' + b.discount_name + ')' : ''), '-' + money(b.discount)) : ''}${taxes}
+${rule}${row('Total paid', money(b.amount_paise), 'font-weight:bold;font-size:22px')}${extra}
+${rule}<tr><td colspan="2" style="${td};padding-top:10px">Thank you for choosing Tea Hut!</td></tr>
+${contact ? `<tr><td colspan="2" style="padding-top:4px;font-size:13px;color:#555">${esc(contact)}</td></tr>` : ''}
+${r.address || r.gstin ? `<tr><td colspan="2" style="padding-top:4px;font-size:12px;color:#888">${esc([r.legal_name, r.address, r.gstin && 'GSTIN ' + r.gstin].filter(Boolean).join(' · '))}</td></tr>` : ''}
 </table></td></tr></table></body></html>`;
 }
 

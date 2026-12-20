@@ -5,7 +5,7 @@ let LABEL = 'TEST — NO REAL PAYMENT', live = false;
 // Cashfree may send the customer back here without the #token, so the token is kept for this tab only.
 const token = (location.hash.slice(1) || (() => { try { return sessionStorage.getItem('teahut_bill') || ''; } catch { return ''; } })()).toLowerCase();
 const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((n || 0) / 100);
-const when = d => d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+const when = d => d ? new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 let sdk, bill = null, busy = false;
 
@@ -127,20 +127,24 @@ el('download').onclick = () => {
   add(r.name || 'Tea Hut by Classic Page', '', { size: 34, bold: true, gap: 50 });
   if (!live) add('TEST - NO REAL PAYMENT', '', { size: 20, bold: true, color: '#b00020' });
   add('PAYMENT SUCCESSFUL', '', { size: 24, bold: true, color: '#1b7f3b', gap: 44 });
-  add('Bill', b.number); add('Paid on', when(b.paid_at));
-  if (b.customer_name) add('Name', b.customer_name);
-  add('Payment ID', b.payment, { size: 18 });
+  add(b.coupons?.length > 1 ? 'Coupon Nos.' : 'Coupon No.', b.coupons?.length ? b.coupons.join(', ') : '—', { bold: true, size: 26, gap: 46 });
+  add('Bill No.', b.number);
+  add('Customer Name', b.customer_name || '—');
+  add('Paid On', when(b.paid_at));
+  add('Customer Mobile', b.phone_masked || '—');
+  add('Payment ID', b.payment, { size: 20 });
   add('', '', { rule: true });
-  for (const i of b.items || []) add(i.qty + ' x ' + i.name, money(i.amount));
+  for (const i of b.items || []) add(i.qty + ' × ' + i.name, money(i.amount));
   add('Subtotal', money(b.subtotal));
   if (b.discount) add('Discount' + (b.discount_name ? ' (' + b.discount_name + ')' : ''), '-' + money(b.discount));
   for (const t of b.tax_lines || []) add(t.name + ' ' + (t.rate_bp / 100).toFixed(2) + '%' + (b.tax_inclusive ? ' (incl.)' : ''), money(t.amount), { size: 18 });
   add('', '', { rule: true });
-  add('Total paid', money(b.amount_paise), { size: 30, bold: true, gap: 50 });
+  add('Total paid', money(b.amount_paise), { size: 32, bold: true, gap: 52 });
   if (b.refunded_paise) add('Refunded', money(b.refunded_paise));
-  if (b.coupons?.length) { add('', '', { rule: true }); add('Coupon number' + (b.coupons.length > 1 ? 's' : ''), '', { size: 20 }); add(b.coupons.join('  '), '', { size: 32, bold: true, gap: 50 }); }
+  add('', '', { rule: true });
+  add('Thank you for choosing Tea Hut!', '', { size: 22, gap: 44 });
   const contact = [r.support_email, r.phone].filter(Boolean).join('  ·  ');
-  if (contact) { add('', '', { rule: true }); add(contact, '', { size: 18, color: '#555' }); }
+  if (contact) add(contact, '', { size: 18, color: '#333' });
   const H = pad * 2 + lines.reduce((h, x) => h + (x.rule ? 24 : x.gap || 38), 0);
   const cv = document.createElement('canvas'); cv.width = W * 2; cv.height = H * 2;
   const g = cv.getContext('2d'); g.scale(2, 2); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
