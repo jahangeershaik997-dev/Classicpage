@@ -74,18 +74,21 @@ async function sendSheets(env, n) {
   return body?.ok ? { status: 'sent' } : { status: 'failed', error: 'Sheets ' + (body?.error || 'HTTP ' + response.status) };
 }
 
-// AiSensy API campaign (template teahut_receipt): {{1}} name, {{2}} bill, {{3}} items, {{4}} total, {{5}} coupons.
+// AiSensy API campaign (template classicpage_receipt): {{1}} coupon no., {{2}} bill no., {{3}} customer name, {{4}} paid on,
+// {{5}} masked mobile, {{6}} payment ID, {{7}} item lines, {{8}} total paid. Same order as the receipt image.
 async function sendAisensy(env, n) {
   if (n.kind !== 'payment_confirmation') return { status: 'skipped', error: 'Only receipts go to WhatsApp' };
   const b = n.bill || {};
   const one = v => String(v ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').slice(0, 900) || '-';
-  const rs = p => 'Rs ' + (Number(p || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-  const params = [one(b.customer_name || 'there'), one(b.number), one((b.items || []).map(i => i.qty + ' x ' + i.name).join(', ')),
-    one(rs(b.amount_paise)), one((b.coupons || []).join(', ') || 'none')];
+  const rs = p => '₹' + (Number(p || 0) / 100).toFixed(2);
+  const paidOn = b.paid_at ? new Date(b.paid_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '-';
+  const params = [one((b.coupons || []).join(', ') || '—'), one(b.number), one(b.customer_name || '—'), one(paidOn),
+    one(b.phone_masked || '—'), one(b.payment || '—'), one((b.items || []).map(i => i.qty + ' x ' + i.name + ' ' + rs(i.amount)).join(' · ')),
+    one(rs(b.amount_paise))];
   const response = await timedFetch('https://backend.aisensy.com/campaign/t1/api/v2', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ apiKey: env.AISENSY_API_KEY, campaignName: env.AISENSY_CAMPAIGN, destination: '+' + n.recipient,
-      userName: params[0], templateParams: params, source: 'teahut-website' }) }, SEND_TIMEOUT_MS, 'provider_unavailable');
+      userName: b.customer_name || 'Customer', templateParams: params, source: 'teahut-website' }) }, SEND_TIMEOUT_MS, 'provider_unavailable');
   const body = await response.json().catch(() => null);
   if (!response.ok) return { status: 'failed', error: ('AiSensy HTTP ' + response.status + ' ' + (body?.errorMessage || body?.message || '')).trim().slice(0, 120) };
   return { status: 'sent', providerId: typeof body?.submitted_message_id === 'string' ? body.submitted_message_id.slice(0, 200) : null };
