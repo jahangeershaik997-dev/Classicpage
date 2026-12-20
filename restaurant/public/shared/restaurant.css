@@ -143,3 +143,6 @@ details>.grid{margin-top:12px}
 .rcpt dt { color: #9a9a9a; } .rcpt dd { margin: 0; text-align: right; word-break: break-all; }
 .coupons { margin: 16px auto 0; max-width: 420px; border: 1px dashed rgba(240,210,150,.6); border-radius: 12px; padding: 12px; }
 .coupons .codes { font-size: 1.5em; font-weight: 700; letter-spacing: .04em; margin-top: 4px; }
+input[type=checkbox]{width:22px;height:22px;min-height:0;padding:0;margin:0 8px 0 0;vertical-align:middle;accent-color:#efd091;flex:none}
+#waBox span{display:flex;align-items:center;gap:4px;text-align:left}
+body:has(#waButton) main{padding-bottom:72px}
