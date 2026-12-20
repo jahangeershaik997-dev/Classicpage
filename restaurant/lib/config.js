@@ -107,5 +107,5 @@ export const emailConfigured = env => validEmail(String(env.SMTP_USERNAME || '')
 
 // WhatsApp receipts through AiSensy: API key (secret) + the API campaign linked to the approved template.
 export function aisensyConfigured(env) {
-  return typeof env.AISENSY_API_KEY === 'string' && env.AISENSY_API_KEY.length >= 20 && /^[\w-]{1,100}$/.test(env.AISENSY_CAMPAIGN || '');
+  return typeof env.AISENSY_API_KEY === 'string' && env.AISENSY_API_KEY.length >= 20 && /^[\w -]{1,100}$/.test(env.AISENSY_CAMPAIGN || '');
 }
