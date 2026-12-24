@@ -169,6 +169,11 @@ async function cashPaid() {
   if (!lines.length) return note('Add at least one item.', true);
   const got = $('cGot').value === '' ? null : Math.round(Number($('cGot').value) * 100);
   if ($('cWa').checked && !/^[6-9]\d{9}$/.test($('cPhone').value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''))) return note('Enter the customer\'s 10-digit mobile for the WhatsApp receipt.', true);
+  if ($('cPhone').value.trim()) {
+    let dup = [];
+    try { dup = (await api('bill/recent', { phone: $('cPhone').value })).rows || []; } catch { dup = []; }
+    if (dup.length && !confirm(`WARNING: this mobile already has a paid bill in the last 30 minutes:\n${dup.map(d => `${d.number} · ${money(d.amount_paise)} · ${d.pay_method === 'cash' ? 'cash' : 'online'}`).join('\n')}\n\nMake ANOTHER bill anyway?`)) return;
+  }
   if (!confirm(`Mark this bill as PAID IN CASH (about ${money(cartTotal)})?`)) return;
   $('cashPaid').disabled = true;
   try {

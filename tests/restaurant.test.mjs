@@ -479,6 +479,9 @@ t('cash payment: owner marks a bill paid in cash; coupons issued, no customer in
   assert.equal(r.customer_phone, '9876543210');
   const roles = (await sql(`select role from restaurant.notifications where bill_id = $1`, [r.id])).rows.map(x => x.role);
   assert.ok(!roles.includes('customer'), 'no customer invoice for cash bills');
+  const dup = await h.adminCall('bill/recent', { phone: '98765 43210' });
+  assert.equal(dup.code, 200); assert.deepEqual(dup.rows.map(x => x.number), [r.number]);
+  assert.deepEqual((await h.adminCall('bill/recent', { phone: '9123456789' })).rows, []);
   const low = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], cash_received_paise: 10000 });
   assert.equal(low.code, 400); assert.equal(low.error, 'cash_too_low');
   const rep = await h.adminCall('report?bucket=day');

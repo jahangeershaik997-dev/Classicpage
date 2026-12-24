@@ -145,6 +145,8 @@ export async function admin(env, request, url, data, deps) {
         customer_name: str(body.customer_name, 80), customer_phone: str(body.customer_phone, 20), customer_email: str(body.customer_email, 160),
         cash_received_paise: optInt(body.cash_received_paise, 0, 100000000), whatsapp_consent: body.whatsapp_consent === true }, p_notify: notificationCandidates(env) }), 201);
     }
+    case 'POST bill/recent':
+      return reply(await rpc(env, 'rt_admin_recent_paid', { ...a, p: { phone: str(body.phone, 20) } }));
     case 'GET bills': {
       const f = filters(url.searchParams);
       return reply(await rpc(env, 'rt_admin_bills', { ...a, p: { ...f,
