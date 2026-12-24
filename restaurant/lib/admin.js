@@ -139,11 +139,13 @@ export async function admin(env, request, url, data, deps) {
     }
     case 'POST bill/cash': {
       check(Array.isArray(body.lines) && body.lines.length >= 1 && body.lines.length <= 50, 'invalid_lines');
-      return reply(await rpc(env, 'rt_admin_cash_bill', { ...a, p: {
+      const cash = await rpc(env, 'rt_admin_cash_bill', { ...a, p: {
         lines: body.lines.map(l => ({ item_id: int(l?.item_id, 1, 2 ** 31), qty: int(l?.qty, 1, 99) })),
         discount_id: optInt(body.discount_id, 1, 2 ** 31), table_label: str(body.table_label, 40), note: str(body.note, 200),
         customer_name: str(body.customer_name, 80), customer_phone: str(body.customer_phone, 20), customer_email: str(body.customer_email, 160), customer_address: str(body.customer_address, 200),
-        cash_received_paise: optInt(body.cash_received_paise, 0, 100000000), whatsapp_consent: body.whatsapp_consent === true }, p_notify: notificationCandidates(env) }), 201);
+        cash_received_paise: optInt(body.cash_received_paise, 0, 100000000), whatsapp_consent: body.whatsapp_consent === true }, p_notify: notificationCandidates(env) });
+      deps.kick?.(deps.ctx);  // send the receipts now, not at the next 5-minute run
+      return reply(cash, 201);
     }
     case 'POST bill/recent':
       return reply(await rpc(env, 'rt_admin_recent_paid', { ...a, p: { phone: str(body.phone, 20) } }));
