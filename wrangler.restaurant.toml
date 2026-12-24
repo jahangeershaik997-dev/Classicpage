@@ -18,7 +18,7 @@ ALLOWED_HOSTS = "classicpage.in"
 TEST_NOTIFICATIONS = "disabled"
 # Email each paid order's invoice to the customer (the email they gave) and to the owner mailbox.
 NOTIFICATIONS = "enabled"
-AISENSY_CAMPAIGN = "payment receipt"  # AiSensy API campaign; key is the secret AISENSY_API_KEY
+AISENSY_CAMPAIGN = "teahut_receipt_api"  # AiSensy API campaign; key is the secret AISENSY_API_KEY
 AISENSY_UPDATE_CAMPAIGN = "teahut_update_api"  # AiSensy API campaign for WhatsApp updates
 CASHFREE_MODE = "live"  # test or live; secrets CASHFREE_APP_ID and CASHFREE_SECRET_KEY must match the mode
 OWNER_EMAIL = "sheshu@classicpage.in"
