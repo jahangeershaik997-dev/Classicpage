@@ -2,6 +2,7 @@ import { check, fail, reply, sha256Hex, UUID } from './http.js';
 import { LOCK_SECONDS, notificationCandidates } from './config.js';
 import { rpc } from './db.js';
 import * as cf from './cashfree.js';
+import { setBillGeo } from './geo.js';
 
 const PENDING_RECONCILE_SECONDS = 600;
 
@@ -16,12 +17,13 @@ function publicBill(b) {
 }
 
 // POST /api/restaurant/order — a customer places their own order; returns the private bill token.
-export async function placeOrder(env, data) {
+export async function placeOrder(env, data, ctx, _d, request) {
   const lines = Array.isArray(data.lines) ? data.lines.slice(0, 10).map(l => ({ sku: String(l?.sku || '').slice(0, 40), qty: Number(l?.qty) }))
     .filter(l => Number.isInteger(l.qty) && l.qty > 0) : [];
   check(lines.length > 0 && lines.every(l => l.qty <= 50), 'invalid_item_or_quantity', 400);
   const str = v => typeof v === 'string' ? v.trim().slice(0, 160) : '';
   const r = await rpc(env, 'rt_public_order', { p: { lines, name: str(data.name), phone: str(data.phone), email: str(data.email), address: typeof data.address === 'string' ? data.address.trim().slice(0, 200) : '', whatsapp: data.whatsapp === true } });
+  if (request && r?.token) { const job = sha256Hex(String(r.token).toLowerCase()).then(h => setBillGeo(env, request, h)).catch(() => {}); ctx?.waitUntil ? ctx.waitUntil(job) : await job; }
   return reply({ token: r.token, amount_paise: r.amount_paise }, 201);
 }
 

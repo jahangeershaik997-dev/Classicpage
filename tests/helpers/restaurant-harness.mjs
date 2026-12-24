@@ -154,11 +154,12 @@ export async function setup(overrides = {}) {
   const ctx = { waitUntil: p => jobs.push(p) };
   const settle = async () => { while (jobs.length) await jobs.shift(); };
 
-  async function request(path, { method = 'POST', body, headers = {}, raw } = {}) {
+  async function request(path, { method = 'POST', body, headers = {}, raw, cf } = {}) {
     const h = { origin: ORIGIN, 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.9', ...headers };
     for (const k of Object.keys(h)) if (h[k] === null) delete h[k];
-    const res = await app.fetch(new Request(ORIGIN + path, { method, headers: h,
-      body: method === 'GET' ? undefined : raw ?? JSON.stringify(body ?? {}) }), env, ctx);
+    const req = new Request(ORIGIN + path, { method, headers: h, body: method === 'GET' ? undefined : raw ?? JSON.stringify(body ?? {}) });
+    if (cf) Object.defineProperty(req, 'cf', { value: cf });
+    const res = await app.fetch(req, env, ctx);
     const text = await res.text();
     let json; try { json = JSON.parse(text); } catch { json = { text }; }
     return { code: res.status, headers: res.headers, ...json };

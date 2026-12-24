@@ -6,6 +6,7 @@ import { whatsappWebhook } from './lib/whatsapp.js';
 import { admin } from './lib/admin.js';
 import { rpc } from './lib/db.js';
 import { dailySummary, failureAlert } from './lib/summary.js';
+import { geoReport, trackVisit } from './lib/geo.js';
 
 const CUSTOMER = { '/api/restaurant/menu': readMenu, '/api/restaurant/order': placeOrder, '/api/restaurant/bill': readBill,
   '/api/restaurant/pay/start': createOrder, '/api/restaurant/pay/verify': verifyCashfree };
@@ -60,6 +61,12 @@ export function createApp(deps) {
           requireDbConfig(env);
           return reply(await rpc(env, 'rt_public_policy', { p_kind: pol[1] }));
         }
+        const rep = /^\/api\/restaurant\/report\/(visitors|orders)\.csv$/.exec(route);
+        if (rep) {
+          check(request.method === 'GET', 'method_not_allowed', 405);
+          requireDbConfig(env);
+          return await geoReport(env, url, rep[1]);
+        }
         const handler = CUSTOMER[route];
         if (!handler) fail('not_found', 404);
         check(request.method === 'POST', 'method_not_allowed', 405);
@@ -69,6 +76,7 @@ export function createApp(deps) {
         const ip = request.headers.get('cf-connecting-ip') || 'unknown';
         await rateLimit(env.RL_CUSTOMER, (route === '/api/restaurant/bill' || route === '/api/restaurant/menu' ? 'read:' : route === '/api/restaurant/order' ? 'order:' : 'pay:') + ip);
         const data = parseJson(await readBody(request));
+        if (route === '/api/restaurant/menu') ctx?.waitUntil?.(trackVisit(env, request).catch(() => {}));
         return await handler(env, data, ctx, d, request);
       } catch (e) {
         return errorReply(e);

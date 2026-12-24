@@ -615,3 +615,27 @@ t('coupon rollover: series of 3 roll A1-A3 then B1-B3 up to the total limit', as
   assert.deepEqual(await payBowls(3), ['B3']);
   assert.deepEqual(await payBowls(1), []);
 });
+
+t('visitor locations: one count per visitor per day, order location, CSV feeds need the key', async () => {
+  const h = await setup();
+  h.env.REPORT_KEY = 'k'.repeat(40);
+  const cf = { city: 'Hyderabad', region: 'Telangana', country: 'IN' };
+  const ua = { 'user-agent': 'Mozilla/5.0 (iPhone)' };
+  for (let i = 0; i < 3; i++) await h.request('/api/restaurant/menu', { cf, headers: ua });
+  await h.request('/api/restaurant/menu', { cf, headers: { ...ua, 'cf-connecting-ip': '203.0.113.10' } });
+  await h.request('/api/restaurant/menu', { cf, headers: { 'user-agent': 'Googlebot/2.1' } });
+  const o = await h.request('/api/restaurant/order', { cf, headers: ua, body: { lines: [{ sku: 'veg-rice-bowl', qty: 1 }], name: 'Asha', phone: '9123456789', email: 'asha@example.org', address: 'Ameerpet, Hyderabad' } });
+  assert.equal(o.code, 201);
+  await h.settle();
+  const order = await h.start(o.token); h.cfm.pay(order.order); await h.verify(o.token);
+  const bad = await h.request('/api/restaurant/report/visitors.csv?k=wrong', { method: 'GET' });
+  assert.equal(bad.code, 404);
+  const v = await h.request('/api/restaurant/report/visitors.csv?k=' + h.env.REPORT_KEY, { method: 'GET' });
+  assert.equal(v.code, 200);
+  const lines = v.text.trim().split('\n');
+  assert.equal(lines[0], '"Date","City","State","Country","Visitors","Paid orders"');
+  assert.match(lines[1], /"Hyderabad","Telangana","IN",2,1$/);
+  const ord = await h.request('/api/restaurant/report/orders.csv?k=' + h.env.REPORT_KEY, { method: 'GET' });
+  assert.match(ord.text, /"CP-\d+","Hyderabad","Telangana","IN"/);
+  assert.ok(!/Asha|9123456789/.test(v.text + ord.text), 'no personal details in the feeds');
+});
