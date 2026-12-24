@@ -51,9 +51,9 @@
    <label>Note<input id="note" maxlength="200"></label>
   </div>
   <p id="preview" class="muted"></p>
-  <details id="cashBox"><summary>Customer paying cash? (optional details + change)</summary><div class="grid">
-   <label>Customer name (optional)<input id="cName" maxlength="80"></label>
-   <label>Mobile (optional)<input id="cPhone" maxlength="20" inputmode="tel" placeholder="10-digit mobile"></label>
+  <details id="cashBox" open><summary>Customer details (needed for "Paid in cash") + change</summary><div class="grid">
+   <label>Customer name *<input id="cName" maxlength="80"></label>
+   <label>Mobile *<input id="cPhone" maxlength="20" inputmode="tel" placeholder="10-digit mobile"></label>
    <label>Address (optional)<input id="cAddr" maxlength="200"></label>
    <label>Email (optional)<input id="cEmail" type="email" maxlength="160"></label>
    <label>Cash received (₹)<input id="cGot" type="number" min="0" step="1" placeholder="e.g. 500"></label>

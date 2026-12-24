@@ -168,6 +168,8 @@ async function cashPaid() {
   const lines = cartLines();
   if (!lines.length) return note('Add at least one item.', true);
   const got = $('cGot').value === '' ? null : Math.round(Number($('cGot').value) * 100);
+  if ($('cName').value.trim().length < 2) { $('cashBox').open = true; $('cName').focus(); return note('Enter the customer\'s name for the cash bill.', true); }
+  if (!/^[6-9]\d{9}$/.test($('cPhone').value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''))) { $('cashBox').open = true; $('cPhone').focus(); return note('Enter the customer\'s 10-digit mobile for the cash bill.', true); }
   if ($('cWa').checked && !/^[6-9]\d{9}$/.test($('cPhone').value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''))) return note('Enter the customer\'s 10-digit mobile for the WhatsApp receipt.', true);
   if ($('cPhone').value.trim()) {
     let dup = [];
