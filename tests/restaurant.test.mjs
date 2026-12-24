@@ -502,7 +502,7 @@ t('whatsapp receipts: only with consent, to the bill customer mobile, via AiSens
   assert.equal(yes.code, 201, JSON.stringify(yes));
   const no = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], customer_name: 'Asha', customer_phone: '9123456789' });
   const wa = async id => (await sql(`select recipient, status from restaurant.notifications where bill_id = $1 and channel = 'whatsapp'`, [id])).rows;
-  assert.deepEqual(await wa(yes.id), [{ recipient: '919876543210', status: 'queued' }]);
+  assert.deepEqual(await wa(yes.id), [{ recipient: '919876543210', status: 'sent' }]);   // sent straight away, no 5-minute wait
   assert.deepEqual((await wa(no.id)).map(r => r.status), ['skipped']);   // no consent recorded: never sent
   const needPhone = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], whatsapp_consent: true });
   assert.equal(needPhone.code, 400);
