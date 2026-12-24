@@ -411,13 +411,16 @@ t('online order: customer places an order, pays, gets serial A1 and an email; ow
   assert.equal(menu.discounts[0].min_quantity, 3);
   const bad = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'chicken-rice-bowl', qty: 1 }], name: 'A', phone: '123', email: 'x' } });
   assert.equal(bad.code, 400); assert.equal(bad.error, 'invalid_customer');
-  const unknown = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'lucky-ticket', qty: 1 }], name: 'Ravi', phone: '9876543210', email: 'ravi@example.org' } });
+  const noAddr = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'chicken-rice-bowl', qty: 1 }], name: 'Ravi', phone: '9876543210', email: 'ravi@example.org' } });
+  assert.equal(noAddr.code, 400); assert.equal(noAddr.error, 'invalid_address');
+  const unknown = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'lucky-ticket', qty: 1 }], name: 'Ravi', phone: '9876543210', email: 'ravi@example.org', address: 'Vaddeswaram, Vijayawada' } });
   assert.equal(unknown.code, 400);
   const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'chicken-rice-bowl', qty: 2 }, { sku: 'veg-rice-bowl', qty: 1 }],
-    name: 'Ravi Kumar', phone: '+91 98765 43210', email: 'Ravi@Example.org', amount_paise: 1 } });
+    name: 'Ravi Kumar', phone: '+91 98765 43210', email: 'Ravi@Example.org', address: ' Benz  Circle,\n Vijayawada ', amount_paise: 1 } });
   assert.equal(o.code, 201); assert.equal(o.amount_paise, 121500);
   const row = await h.bill(o.token);
   assert.equal(row.source, 'online'); assert.equal(row.customer_phone, '9876543210'); assert.equal(row.customer_email, 'ravi@example.org');
+  assert.equal(row.customer_address, 'Benz Circle, Vijayawada');
   assert.equal(row.serial_no, null);
   const order = await h.start(o.token);
   h.cfm.pay(order.order);
@@ -434,7 +437,7 @@ t('online order: customer places an order, pays, gets serial A1 and an email; ow
 t('coupons: one per bowl inside the offer dates, none outside them', async () => {
   const h = await setup();
   const payBowls = async n => {
-    const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'paneer-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org' } });
+    const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'paneer-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org', address: 'Vaddeswaram, Vijayawada' } });
     const order = await h.start(o.token);
     h.cfm.pay(order.order);
     await h.verify(o.token);
@@ -451,7 +454,7 @@ t('coupons: one per bowl inside the offer dates, none outside them', async () =>
 t('coupon series: owner switches A to B with a limit; each series numbers from 1 and stops at its limit', async () => {
   const h = await setup();
   const payBowls = async n => {
-    const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'veg-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org' } });
+    const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'veg-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org', address: 'Vaddeswaram, Vijayawada' } });
     const order = await h.start(o.token);
     h.cfm.pay(order.order);
     await h.verify(o.token);
@@ -493,7 +496,9 @@ t('cash payment: owner marks a bill paid in cash; coupons issued, no customer in
 t('whatsapp receipts: only with consent, to the bill customer mobile, via AiSensy', async () => {
   const h = await setup();
   h.env.NOTIFICATIONS = 'enabled'; h.env.AISENSY_API_KEY = 'test-aisensy-key-0123456789abcdef'; h.env.AISENSY_CAMPAIGN = 'teahut_receipt_api';
-  const yes = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], customer_name: 'Ravi', customer_phone: '9876543210', whatsapp_consent: true });
+  h.env.AISENSY_RECEIPT_ADDRESS = 'yes';
+  const yes = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], customer_name: 'Ravi', customer_phone: '9876543210',
+    customer_address: 'Gandhi Nagar, Vijayawada', whatsapp_consent: true });
   assert.equal(yes.code, 201, JSON.stringify(yes));
   const no = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], customer_name: 'Asha', customer_phone: '9123456789' });
   const wa = async id => (await sql(`select recipient, status from restaurant.notifications where bill_id = $1 and channel = 'whatsapp'`, [id])).rows;
@@ -501,6 +506,9 @@ t('whatsapp receipts: only with consent, to the bill customer mobile, via AiSens
   assert.deepEqual((await wa(no.id)).map(r => r.status), ['skipped']);   // no consent recorded: never sent
   const needPhone = await h.adminCall('bill/cash', { lines: [{ item_id: 1, qty: 1 }], whatsapp_consent: true });
   assert.equal(needPhone.code, 400);
+  await h.scheduled(); await h.settle();
+  const p = h.sent.aisensy.find(m => m.campaignName === 'teahut_receipt_api').templateParams;
+  assert.equal(p.length, 9); assert.equal(p[2], 'Ravi'); assert.equal(p[5], 'Gandhi Nagar, Vijayawada'); assert.match(p[8], /^₹/);
 });
 
 t('customer list groups paid bills by mobile, newest first, owner only', async () => {
@@ -548,7 +556,7 @@ const cfHook = (h, type, data, opts) => h.hook(type, data, opts);
 
 t('cashfree: start payment, confirm only from Cashfree, paid once, coupons and receipts as usual', async () => {
   const h = await setup();
-  const placed = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'chicken-rice-bowl', qty: 1 }], name: 'Ravi', phone: '9876543210', email: 'ravi@example.org' } });
+  const placed = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'chicken-rice-bowl', qty: 1 }], name: 'Ravi', phone: '9876543210', email: 'ravi@example.org', address: 'Vaddeswaram, Vijayawada' } });
   assert.equal(placed.code, 201); const b = { token: placed.token };
   const start = await h.customer('restaurant/pay/start', b.token);
   assert.equal(start.code, 200); assert.equal(start.provider, 'cashfree'); assert.equal(start.cf_mode, 'sandbox');
@@ -596,7 +604,7 @@ t('coupon rollover: series of 3 roll A1-A3 then B1-B3 up to the total limit', as
   const h = await setup();
   await sql(`update restaurant.settings set coupon_series_size = 3, coupon_limit = 6, coupon_prefix = 'A' where id`);
   const payBowls = async n => {
-    const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'veg-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org' } });
+    const o = await h.request('/api/restaurant/order', { body: { lines: [{ sku: 'veg-rice-bowl', qty: n }], name: 'Asha', phone: '9123456789', email: 'asha@example.org', address: 'Vaddeswaram, Vijayawada' } });
     const order = await h.start(o.token);
     h.cfm.pay(order.order);
     await h.verify(o.token);

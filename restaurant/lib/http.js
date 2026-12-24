@@ -27,6 +27,7 @@ export const MESSAGES = {
   sold_out: 'Sorry, one of the items you chose is sold out. Please remove it and try again.',
   too_many_items: 'That is more items than we can take in one online order. Please reduce the quantity.',
   below_minimum: 'Your order is below the minimum order amount. Please add a little more.',
+  invalid_address: 'Please enter your address (area and city).',
   invalid_customer: 'Please enter your name, a 10-digit mobile number and a valid email address.',
   invalid_item_or_quantity: 'Check the selected items and quantities (1–99, active items only).',
   duplicate_item: 'Each item can appear only once. Change its quantity instead.',

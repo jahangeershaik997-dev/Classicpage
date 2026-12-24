@@ -61,7 +61,7 @@ ${n.live ? '' : `<tr><td colspan="2" style="padding-top:6px;font-weight:bold;col
 <tr><td colspan="2" style="padding:10px 0 14px;font-size:18px;font-weight:bold;color:${head[1]}">${head[0]}</td></tr>
 ${row(b.coupons?.length > 1 ? 'Coupon Nos.' : 'Coupon No.', coupons, 'font-weight:bold;font-size:18px')}
 ${row('Bill No.', b.number)}${row('Customer Name', b.customer_name || '—')}${row('Paid On', b.paid_at ? ist(b.paid_at) : '—')}
-${row('Customer Mobile', b.phone_masked || '—')}${b.payment ? row('Payment ID', b.payment) : ''}
+${row('Customer Mobile', b.phone_masked || '—')}${b.customer_address ? row('Address', b.customer_address) : ''}${b.payment ? row('Payment ID', b.payment) : ''}
 ${rule}${items}${row('Subtotal', money(b.subtotal))}${b.discount ? row('Discount' + (b.discount_name ? ' (' + b.discount_name + ')' : ''), '-' + money(b.discount)) : ''}${taxes}
 ${rule}${row('Total paid', money(b.amount_paise), 'font-weight:bold;font-size:22px')}${extra}
 ${rule}<tr><td colspan="2" style="${td};padding-top:10px">Thank you for choosing Tea Hut!</td></tr>

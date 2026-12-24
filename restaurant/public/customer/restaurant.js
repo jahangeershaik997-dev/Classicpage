@@ -132,6 +132,7 @@ el('download').onclick = () => {
   add('Customer Name', b.customer_name || '—');
   add('Paid On', when(b.paid_at));
   add('Customer Mobile', b.phone_masked || '—');
+  if (b.customer_address) add('Address', b.customer_address.length > 34 ? b.customer_address.slice(0, 33) + '…' : b.customer_address);
   add('Payment ID', b.payment, { size: 20 });
   add('', '', { rule: true });
   for (const i of b.items || []) add(i.qty + ' × ' + i.name, money(i.amount));

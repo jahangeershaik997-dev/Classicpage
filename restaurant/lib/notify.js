@@ -76,6 +76,7 @@ async function sendSheets(env, n) {
 
 // AiSensy API campaign (template classicpage_receipt): {{1}} coupon no., {{2}} bill no., {{3}} customer name, {{4}} paid on,
 // {{5}} masked mobile, {{6}} payment ID, {{7}} item lines, {{8}} total paid. Same order as the receipt image.
+// With AISENSY_RECEIPT_ADDRESS = "yes" (template classicpage_receipt_v2) the address is {{6}} and the rest move up by one.
 async function sendAisensy(env, n) {
   if (n.kind !== 'payment_confirmation') return { status: 'skipped', error: 'Only receipts go to WhatsApp' };
   const b = n.bill || {};
@@ -85,6 +86,7 @@ async function sendAisensy(env, n) {
   const params = [one((b.coupons || []).join(', ') || '—'), one(b.number), one(b.customer_name || '—'), one(paidOn),
     one(b.phone_masked || '—'), one(b.payment || '—'), one((b.items || []).map(i => i.qty + ' x ' + i.name + ' ' + rs(i.amount)).join(' · ')),
     one(rs(b.amount_paise))];
+  if (env.AISENSY_RECEIPT_ADDRESS === 'yes') params.splice(5, 0, one(b.customer_address || '—'));
   const response = await timedFetch('https://backend.aisensy.com/campaign/t1/api/v2', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ apiKey: env.AISENSY_API_KEY, campaignName: env.AISENSY_CAMPAIGN, destination: '+' + n.recipient,

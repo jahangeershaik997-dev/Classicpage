@@ -74,14 +74,15 @@ function render() {
 el('form').onsubmit = async e => {
   e.preventDefault();
   if (busy) return;
-  const name = el('name').value.trim(), phone = el('phone').value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''), email = el('email').value.trim();
+  const name = el('name').value.trim(), phone = el('phone').value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''), email = el('email').value.trim(), address = el('address').value.trim();
   if (name.length < 2) return message('Please enter your name.', 'bad');
   if (!/^[6-9]\d{9}$/.test(phone)) return message('Please enter a valid 10-digit mobile number.', 'bad');
+  if (address.length < 3) return message('Please enter your address (area and city).', 'bad');
   if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return message('Please enter a valid email address for your invoice.', 'bad');
   busy = true; preview(); message('Preparing your order…');
   try {
     const lines = [...qty].filter(([, q]) => q > 0).map(([sku, q]) => ({ sku, qty: q }));
-    const r = await post('order', { lines, name, phone, email, whatsapp: el('wa').checked });
+    const r = await post('order', { lines, name, phone, email, address, whatsapp: el('wa').checked });
     location.href = '/teahut?pay#' + r.token;
   } catch (err) { busy = false; preview(); message(err.message, 'bad'); }
 };
