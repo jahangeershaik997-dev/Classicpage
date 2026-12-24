@@ -191,7 +191,7 @@ async function cashPaid() {
     $('cashReceipt').onclick = () => receiptDownload(b);
     note('Cash bill saved.');
     document.querySelectorAll('[data-item]').forEach(i => i.value = 0);
-    for (const k of ['cName', 'cPhone', 'cAddr', 'cEmail', 'cGot']) $(k).value = ''; $('cWa').checked = false;
+    for (const k of ['cName', 'cPhone', 'cAddr', 'cEmail', 'cGot']) $(k).value = ''; $('cWa').checked = true;
     preview();
   } catch (e) { note(e.message, true); } finally { $('cashPaid').disabled = false; }
 }
